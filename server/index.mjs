@@ -3,6 +3,11 @@
 //   GET /zotero/library      its collections and PDFs, with their titles and authors
 //   GET /zotero/file/<key>   one PDF
 //
+// … and on a folder with books, on a NAS for instance (books.mjs):
+//
+//   GET /nas/library         its PDFs, with their folders, titles, authors and sizes; ?have=<version>: 204 if that is still so
+//   GET /nas/file/<id>       one PDF, or a part of it (Range)
+//
 // No sign-in of its own: whoever reaches this can read the library. Keep it behind a proxy that asks who is there.
 
 import { createReadStream } from 'node:fs';
@@ -11,6 +16,7 @@ import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { Books } from './books.mjs';
 import { Zotero } from './zotero.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -40,6 +46,8 @@ const zotero = env.ZOTERO_API_KEY
     })
   : null;
 
+const books = env.BOOKS_DIR ? new Books({ dir: env.BOOKS_DIR, cache: env.CACHE_DIR }) : null;
+
 const json = (res, status, body) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));
@@ -53,6 +61,40 @@ async function fromZotero(path, res) {
   const { stream, size } = await zotero.file(key[1]);
   res.writeHead(200, { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store', ...(size ? { 'Content-Length': size } : {}) });
   await pipeline(stream, res);
+}
+
+async function fromBooks(path, query, req, res) {
+  if (!books) return json(res, 404, { error: 'There is no folder with books' });
+  if (path === 'library') {
+    const lib = books.library();
+    if (query.get('have') !== lib.version) return json(res, 200, lib);
+    res.writeHead(204, { 'Cache-Control': 'no-store' });
+    return res.end();
+  }
+  const id = /^file\/([0-9a-f]{16})$/.exec(path);
+  if (!id) return json(res, 404, { error: 'Not found' });
+  const { path: file } = books.file(id[1]);
+  const s = await stat(file).catch(() => null);
+  if (!s || !s.isFile()) return json(res, 404, { error: 'The book is not in its folder any more' });
+  const head = { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes' };
+  const part = partOf(req.headers.range, s.size);
+  if (part === null) {
+    res.writeHead(416, { 'Content-Range': `bytes */${s.size}` });
+    return res.end();
+  }
+  const [from, to] = part || [0, s.size - 1];
+  res.writeHead(part ? 206 : 200, { ...head, 'Content-Length': to - from + 1, ...(part && { 'Content-Range': `bytes ${from}-${to}/${s.size}` }) });
+  if (req.method === 'HEAD' || !s.size) return res.end();
+  await pipeline(createReadStream(file, { start: from, end: to }), res);
+}
+
+/** The part of a file a Range header asks for: [from, to]; undefined: all of it; null: there is no such part. */
+function partOf(range, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(range || '');
+  if (!m || (!m[1] && !m[2])) return undefined;
+  const from = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+  const to = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  return from <= to ? [from, to] : null;
 }
 
 async function fromApp(path, req, res) {
@@ -80,13 +122,17 @@ const server = createServer(async (req, res) => {
   try {
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'Read only' });
     let path;
+    let query;
     try {
-      path = decodeURIComponent(new URL(req.url, 'http://folio').pathname).slice(1);
+      const url = new URL(req.url, 'http://folio');
+      path = decodeURIComponent(url.pathname).slice(1);
+      query = url.searchParams;
     } catch {
       return json(res, 400, { error: 'Bad address' });
     }
-    if (path === 'healthz') return json(res, 200, { ok: true, zotero: !!zotero });
+    if (path === 'healthz') return json(res, 200, { ok: true, zotero: !!zotero, books: !!books });
     if (path.startsWith('zotero/')) await fromZotero(path.slice(7), res);
+    else if (path.startsWith('nas/')) await fromBooks(path.slice(4), query, req, res);
     else await fromApp(path, req, res);
   } catch (err) {
     if (err.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error(new Date().toISOString(), req.url, err.message);
@@ -96,5 +142,6 @@ const server = createServer(async (req, res) => {
 });
 
 const port = parseInt(env.PORT || '8080', 10);
-server.listen(port, () => console.log(`Folio on :${port}, Zotero ${zotero ? 'connected' : 'not set up'}`));
+server.listen(port, () => console.log(`Folio on :${port}, Zotero ${zotero ? 'connected' : 'not set up'}, ${books ? `books from ${env.BOOKS_DIR}` : 'no folder with books'}`));
+if (books) books.refresh();
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => (server.close(() => process.exit(0)), server.closeAllConnections()));

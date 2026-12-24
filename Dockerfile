@@ -3,6 +3,8 @@ WORKDIR /app
 COPY . .
 # the offline copy's version follows the files that are really in the image
 RUN node tools/build-sw.mjs
+# (what was found out about a folder of books is kept there, see compose.yaml)
+RUN mkdir /data && chown node:node /data
 USER node
 ENV NODE_ENV=production PORT=8080
 EXPOSE 8080

@@ -21,9 +21,12 @@
 <body data-theme="light" data-mode="shelf">
 <canvas id="stage" aria-label="Bookshelf"></canvas>
 
+<canvas id="veil" class="off" aria-hidden="true"></canvas>
+
 <header id="bar">
   <div class="cap">
     <button type="button" class="ib r" id="rb-close" data-i="left" data-n="Back to the shelf"></button>
+    <button type="button" class="ib s h-off" id="hall-btn" data-i="hall" data-n="The whole library"></button>
     <button type="button" class="ib" id="now-btn" data-i="index" data-n="All books"></button>
     <button type="button" class="ib" id="find-btn" data-i="loupe" data-n="Search"></button>
     <button type="button" class="ib s" id="sort-btn" data-i="arrange" data-n="Arrange the shelf" aria-haspopup="true" aria-expanded="false"></button>
@@ -31,7 +34,7 @@
   <button type="button" id="bar-name" hidden></button>
   <div class="cap">
     <button type="button" class="ib r" id="rb-bookmark" data-i="flag" data-n="Bookmark" aria-pressed="false"></button>
-    <button type="button" class="ib" id="details-btn" data-i="info" data-n="About this book"></button>
+    <button type="button" class="ib h-off" id="details-btn" data-i="info" data-n="About this book"></button>
     <button type="button" class="ib" id="light-btn" data-n="Light and room" aria-haspopup="true" aria-expanded="false"><span data-i="lamp"></span><span id="light-time"></span></button>
     <button type="button" class="ib s" id="add-btn" data-i="plus" data-n="Add PDFs" aria-haspopup="true" aria-expanded="false"></button>
     <button type="button" class="ib" id="settings-btn" data-i="settings" data-n="Settings"></button>
@@ -49,6 +52,7 @@
   <button type="button" id="empty-add" data-i="plus" data-n="Add PDFs"></button>
   <button type="button" class="btn" id="empty-folder">Add a folder</button>
   <button type="button" class="btn" id="empty-zotero" hidden>From Zotero</button>
+  <button type="button" class="btn" id="empty-nas" hidden>From the NAS</button>
 </section>
 
 <nav id="tray" aria-label="Pages and tools" hidden>
@@ -77,6 +81,7 @@
   <button type="button" role="menuitem" id="add-files"><span data-i="file"></span>PDFs</button>
   <button type="button" role="menuitem" id="add-folder-btn"><span data-i="folder"></span>A folder, as a shelf</button>
   <button type="button" role="menuitem" id="add-zotero" hidden><span data-i="shelf"></span>From Zotero</button>
+  <button type="button" role="menuitem" id="add-nas" hidden><span data-i="hall"></span>From the NAS</button>
 </div>
 
 <div class="pop" id="arrange-pop" aria-label="Arrange the shelf" hidden>
@@ -118,6 +123,8 @@
   <div class="panel-body" id="panel-body"></div>
 </aside>
 
+<nav id="cases" aria-label="Bookcases" hidden></nav>
+<div id="book-name" aria-hidden="true" hidden></div>
 <button type="button" id="flag-tip" hidden></button>
 <div id="toast" role="status" aria-live="polite"><span></span><i></i></div>
 <div id="drop" hidden><span data-i="plus"></span></div>

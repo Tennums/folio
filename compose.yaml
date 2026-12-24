@@ -9,8 +9,21 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    environment:
+      BOOKS_DIR: ${BOOKS_PATH:+/books}
+      CACHE_DIR: /data
+    volumes:
+      # je map met boeken, alleen-lezen (BOOKS_PATH in .env)
+      - type: bind
+        source: ${BOOKS_PATH:-./deploy/geen-boeken}
+        target: /books
+        read_only: true
+      - folio-data:/data
     networks: [caddy]
     # Bewust geen "ports": Folio heeft zelf geen login, enkel Caddy mag eraan.
+
+volumes:
+  folio-data:
 
 networks:
   caddy:

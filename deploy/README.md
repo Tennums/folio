@@ -1,22 +1,22 @@
-# Folio zelf hosten, met Zotero
+# Folio zelf hosten, met Zotero en je NAS
 
 Folio is een webapp zonder databank: boeken, notities en leesposities staan in de browser van elk toestel. De container
-doet twee dingen: de app aanbieden, en je Zotero-bibliotheek **alleen-lezen** doorgeven. De API-sleutel blijft op de
-server.
+biedt de app aan, en geeft je Zotero-bibliotheek en een map met boeken (je NAS) **alleen-lezen** door. De API-sleutel
+blijft op de server.
 
 ## Wat je nodig hebt
 
 - een Docker-host op Proxmox (VM of LXC) waar Caddy al in Docker draait;
 - een (sub)domein dat naar die Caddy wijst. HTTPS is nodig: zonder HTTPS werkt Folio niet offline en kan je het niet
   als app installeren;
-- een Zotero-sleutel: <https://www.zotero.org/settings/keys/new>, enkel *Allow library access*, geen schrijfrechten.
+- voor Zotero een sleutel: <https://www.zotero.org/settings/keys/new>, enkel *Allow library access*, geen schrijfrechten.
 
 ## Installeren
 
 ```sh
 git clone https://github.com/Tennums/folio.git && cd folio
 cp .env.example .env && chmod 600 .env
-nano .env                       # CADDY_NETWORK en ZOTERO_API_KEY
+nano .env                       # CADDY_NETWORK, ZOTERO_API_KEY en/of BOOKS_PATH
 docker compose up -d --build
 docker compose logs folio       # "Folio on :8080, Zotero connected"
 ```
@@ -60,7 +60,7 @@ services:
 
 Gekoppelde bestanden (*linked files*) zitten niet in de Zotero-opslag en komen niet mee.
 
-## Gebruiken
+## Gebruiken met Zotero
 
 **+ → From Zotero**, vink collecties aan, **Bring them in**. Elke collectie wordt een plank, de subcollecties worden
 secties. Daarna haalt Folio op wat er in die collecties bijkomt: bij elke start, en om de tien minuten zolang het openstaat.
@@ -75,6 +75,40 @@ secties. Daarna haalt Folio op wat er in die collecties bijkomt: bij elke start,
   geschreven.
 - Elk toestel haalt zijn eigen kopie van de PDF's op, en notities blijven op dat toestel. Neem een back-up via
   *Settings → Backup*.
+
+## Boeken op je NAS
+
+Is de map van je NAS gemount op de Docker-host, zet dan het pad in `.env` en start opnieuw:
+
+```sh
+BOOKS_PATH=/mnt/nas/boeken      # in .env
+docker compose up -d --build
+docker compose logs -f folio    # "Books: 1200 PDFs, 1200 to look into"
+```
+
+De server kijkt één keer in elke PDF (titel, auteur, aantal bladzijden) en onthoudt dat in het volume `folio-data`. Bij
+duizenden boeken over een netwerk kan dat even duren; de boeken verschijnen intussen al in Folio. Nieuwe boeken komen
+vanzelf mee: de map wordt zolang Folio openstaat om de paar minuten opnieuw bekeken.
+
+- **Mappen worden kasten.** Elke map op het hoogste niveau is een kast (of meer kasten naast elkaar als ze vol is), de
+  mappen eronder zijn de secties op de planken. Losse bestanden komen in *Books*. Zijn er heel veel kleine mappen, zoals
+  een map per auteur, dan staan ze per letter samen.
+- **Calibre:** staat er een `metadata.opf` naast het boek, dan komen titel en auteur daaruit.
+- **Enkel PDF.** EPUB, MOBI, CBZ en andere formaten worden overgeslagen.
+- **Een boek wordt pas opgehaald als je het opent** en blijft daarna op dat toestel, ook offline. De andere boeken staan
+  er enkel met hun rug en, als je er dichtbij komt, hun omslag.
+- **Er wordt nooit iets op de NAS geschreven.** Een boek verwijderen in Folio verwijdert het enkel daar. Verdwijnt een
+  boek van de NAS, dan verdwijnt het uit Folio, behalve als je het ooit geopend hebt.
+- De container leest de map als gebruiker 1000. Zegt Folio dat de map niet gelezen mag worden, geef die gebruiker dan
+  leesrechten, of mount een SMB-share met `uid=1000`.
+- Wordt de NAS pas gemount nadat Docker gestart is, dan ziet de container een lege map. `docker compose restart folio`
+  lost dat op. Je boeken in Folio verdwijnen daar niet door.
+
+### Rondlopen in de bibliotheek
+
+Vanaf vier planken opent Folio met de hele bibliotheek: kasten naast elkaar. Sleep of scroll om erlangs te lopen, zoom
+met de `+` en `-` of met twee vingers, en kies onderaan een kast om er recht naartoe te gaan. Klik op een boek en je
+loopt tot bij zijn plank; van daaruit open je het. Met `Esc` of de knop met de kast ga je weer achteruit.
 
 ## Bijwerken
 

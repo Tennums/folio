@@ -164,7 +164,7 @@ export class UI {
 
   syncName() {
     const m = this.reading && this.app.reader.meta;
-    const name = m ? m.title : this.reading ? '' : this.shelfName;
+    const name = m ? m.title : this.reading || this.body.dataset.mode === 'hall' ? '' : this.shelfName;
     $('bar-name').textContent = name || '';
     $('bar-name').hidden = !name;
     this.syncFinder();
@@ -174,7 +174,7 @@ export class UI {
 
   setCount(n) {
     $('empty').hidden = n > 0;
-    for (const id of ['details-btn', 'now-btn', 'find-btn', 'sort-btn']) $(id).disabled = n === 0;
+    for (const id of ['details-btn', 'now-btn', 'find-btn', 'sort-btn', 'hall-btn']) $(id).disabled = n === 0;
   }
 
   setTheme(theme) {

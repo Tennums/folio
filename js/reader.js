@@ -207,7 +207,7 @@ export class Reader {
       this.heavy = true;
       this.prefetchSpread(this.sTarget, 0); // (those there are, already)
     });
-    Promise.all([store.getFile(this.meta.id), known])
+    Promise.all([app.pdfOf(this.meta), known])
       .then(([blob]) => {
         if (!blob) throw new Error('The PDF file for this book is missing.');
         return openPdf(blob);
@@ -229,11 +229,16 @@ export class Reader {
         readOutline(doc).then((o) => {
           this.outline = o;
           app.ui.onOutline && app.ui.onOutline(o);
+          if (this.meta && this.visit === visit && !this.meta.outline) {
+            this.meta.outline = o.slice(0, 400); // (a book from the NAS: only known now)
+            store.putBook(this.meta).catch(() => {});
+          }
         });
       })
       .catch((err) => {
         console.error(err);
-        app.ui.toast(err.message || 'Could not open this PDF.');
+        app.ui.toast(err.message || 'Could not open this PDF.', this.meta && this.meta.away ? 5000 : undefined);
+        if (this.visit === visit && this.meta.away) this.close();
       });
 
     this.meta.openedAt = Date.now();

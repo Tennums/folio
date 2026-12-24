@@ -1,7 +1,8 @@
 // Folio — app bootstrap: renderer, scene, lights, camera framing, input routing, library state.
 
 import * as THREE from 'three';
-import { Shelf, SHELF_Z } from './shelf.js';
+import { SECTION_GAP, Shelf, SHELF_Z, SPINE_GAP } from './shelf.js';
+import { Hall, PLANK_WIDE } from './hall.js';
 import { Reader } from './reader.js';
 import { Lighting } from './lighting.js';
 import { Palette, WALLS } from './palette.js';
@@ -10,17 +11,18 @@ import { LampShow } from './lampshow.js';
 import { Titles } from './titles.js';
 import { edgesPicture } from './bookmats.js';
 import { loadBindings, setDefaultBinding } from './binding.js';
-import { restyleBookMaterials } from './book3d.js';
+import { bookDims, restyleBookMaterials, SHELF_SCALE } from './book3d.js';
 import { UI } from './ui.js';
 import { Loupe } from './loupe.js';
 import * as store from './store.js';
 import { makeBackup, openBackup, restoreBackup } from './backup.js';
 import { importFiles, exportAnnotated, folderShelves, filesFromDrop } from './library.js';
 import { dontFetch, loadLink, placeBooks, readLibrary, remoteFile, saveLink, takeNames, takeSource } from './zotero.js';
+import { byFolder, compareNas, fetchFromNas, leaveOnNas, loadNas, nasUrl, placeNas, readNas, saveNas, shapeOf } from './nas.js';
 import { fromFor, fromOf, relay } from './leaves.js';
-import { openPdf, renderPageToCanvas, samplePages, TONE_V } from './pdfdoc.js';
+import { canvasToBlob, openPdf, openRemotePdf, renderPageToCanvas, samplePages, TONE_V } from './pdfdoc.js';
 import { COVER_V, coverCut, judgeCover } from './cover.js';
-import { GROUPS, ORDERS, layout as arrangeLayout, sortBooks, loadShelves, saveShelves, reconcileShelves, newShelfId, seedManualOrder, orderBetween } from './arrange.js';
+import { GROUPS, ORDERS, authorName, layout as arrangeLayout, onPlanks, titleKey, sortBooks, loadShelves, saveShelves, reconcileShelves, newShelfId, seedManualOrder, orderBetween } from './arrange.js';
 import { chooseLook, hexToRgb, luminance } from './textures.js';
 import { PaperMaps } from './papermaps.js';
 import { fromType, reliefOf, resolvePaper, loadLibraryPaper, saveLibraryPaper, loadLivingWear, saveLivingWear, loadStrongThrough, saveStrongThrough } from './paper.js';
@@ -28,6 +30,8 @@ import { clamp, lerp } from './anim.js';
 
 const DEG = Math.PI / 180;
 const ZOTERO_REST = 10 * 60e3; // (ms) between two looks at what is new in Zotero
+const NAS_REST = 5 * 60e3; // … at the folder on the NAS
+const NAS_SOON = 6e3; // … while its books are still being looked into
 const FOV = 18;
 
 /** Two colours the same but for rounding? */
@@ -98,6 +102,7 @@ class App {
     this.group = GROUPS.some((g) => g.key === pref('group', 'none')) ? pref('group', 'none') : 'none';
     this.reverse = pref('reverse', '0') === '1';
     this.plank = pref('plank', 'none');
+    this.ownPlank = pref('plank', null) != null; // (you chose it)
     this.shelves = loadShelves();
     this.marks = new Map();
     this.libraryPaper = loadLibraryPaper(); // the paper of every book that hasn't one of its own
@@ -128,6 +133,7 @@ class App {
     this.initScene();
     this.ui = new UI(this);
     this.shelf = new Shelf(this);
+    this.hall = new Hall(this);
     this.reader = new Reader(this);
     this.lighting = new Lighting(this);
     this.magnifier = new Loupe();
@@ -142,8 +148,10 @@ class App {
     this.lighting.restore(); // the room light left on last time
     this.ui.syncLight(this.lighting);
     store.persist();
+    if (this.shelf.rows.length > 3) this.enterHall(true); // (a library of some size: all of it first)
     this.findZotero();
     this.watchZotero();
+    this.findNas();
     requestAnimationFrame((t) => this.frame(t));
     setTimeout(() => this.reader.warm(), 1500); // the open book's parts and shaders, before the first one opens
   }
@@ -169,6 +177,7 @@ class App {
     this.shared.paper.restore();
     this.lighting.beams.restore();
     this.stage.stale = true;
+    this.hall.repaint();
     this.reader.repaint();
     this.invalidate();
   }
@@ -230,6 +239,7 @@ class App {
     this.magnifier && this.magnifier.setSize(w, h, this.renderer.getPixelRatio(), this.renderer.capabilities.maxTextureSize);
     this.titles.layout();
     if (this.reader) this.reader.resize();
+    if (this.hall) this.hall.resize();
     if (this.ui) this.ui.placePop();
     this.invalidate();
   }
@@ -312,7 +322,7 @@ class App {
         const unsure = (x) => x.look && x.look.coverMode === 'image' && x.pages > 1 && (x.cut == null || x.coverV !== COVER_V);
         // (the books you are reading first)
         const m = this.metas
-          .filter((x) => (!x.pageTone || x.inner == null || unsure(x)) && !tried.has(x.id))
+          .filter((x) => !x.away && (!x.pageTone || x.inner == null || unsure(x)) && !tried.has(x.id))
           .sort((a, b) => (b.openedAt || 0) - (a.openedAt || 0))[0];
         if (!m) break;
         tried.add(m.id);
@@ -457,7 +467,13 @@ class App {
   /** Stand the books on the shelf as the current grouping and order say. */
   arrange(selectId = null, { animate = false } = {}) {
     const L = arrangeLayout(this.metas, { group: this.group, order: this.sort, reverse: this.reverse, shelves: this.shelves, marks: this.marks });
-    this.shelf.setLayout(L, selectId, { animate });
+    const wide = (m) => bookDims(m.pages, m.aspect, this.paperFor(m).calRel, fromOf(m)).T * SHELF_SCALE + SPINE_GAP;
+    this.shelf.setLayout(onPlanks(L, wide, { wide: PLANK_WIDE, gap: SECTION_GAP }), selectId, { animate: animate && !this.hall.on });
+    // (bookcases are of oak, unless you want them otherwise)
+    const plank = this.shelf.rows.length > 3 ? 'oak' : 'none';
+    if (!this.ownPlank && plank !== this.plank) this.shelf.setPlank((this.plank = plank), this.theme === 'dark');
+    this.hall.stale = true;
+    if (this.hall.on) this.hall.set();
     this.titles.set(this.shelf.entries.map((e) => e.meta));
     this.ui.setSortLabel(this.arrangeLabel());
   }
@@ -472,8 +488,10 @@ class App {
   async setArrangement(patch) {
     if (patch.plank) {
       this.plank = patch.plank;
+      this.ownPlank = true;
       setPref('plank', this.plank);
       this.shelf.setPlank(this.plank, this.theme === 'dark');
+      this.hall.restyle();
     }
     if (patch.group) {
       this.group = patch.group;
@@ -698,13 +716,16 @@ class App {
     }
     const cur = this.currentMeta();
     this.arrange(selectId || (cur && cur.id), { animate: true });
-    if (toNewShelf && this.group === 'shelves') this.shelf.goToRow(this.shelves.length - 1);
+    if (toNewShelf && this.group === 'shelves') {
+      const { id } = this.shelves[this.shelves.length - 1];
+      this.shelf.goToRow(this.shelf.rows.findIndex((r) => r.shelfId === id));
+    }
     this.invalidate();
   }
 
   onRowChange(row) {
     this.titles.set(row.entries.map((e) => e.meta));
-    this.ui.setShelfName && this.ui.setShelfName(this.shelf.mode === 'case' ? row.label : null);
+    this.setShelfName();
   }
 
   sortedMetas() {
@@ -741,15 +762,94 @@ class App {
     const e = this.shelf.entries[this.shelf.selected];
     this.setTheme(this.reader.isOpen ? this.reader.entry.look : e && e.look);
     this.shelf.setPlank(this.plank, this.theme === 'dark');
+    this.hall.restyle();
   }
 
   selectBook(id) {
     if (this.reader.isOpen) return;
+    if (this.hall.on) {
+      const ri = this.shelf.rows.findIndex((r) => r.entries.some((e) => e.meta.id === id));
+      if (ri >= 0) this.goToBook(ri, this.shelf.rows[ri].entries.findIndex((e) => e.meta.id === id));
+      return;
+    }
     this.shelf.selectById(id);
   }
 
+  // ---------------------------------------------------------------- the whole library (hall.js)
+  /** Step back until you see all the bookcases. `now`: be there at once. */
+  enterHall(now = false) {
+    if (this.hall.on || this.reader.isOpen || !this.metas.length) return;
+    this.clearPeek();
+    this.pending = null;
+    const from = { ri: this.shelf.r, i: Math.max(0, this.shelf.selected) };
+    const go = () => {
+      this.stepT = 0;
+      if (this.reader.isOpen || this.hall.on) return;
+      this.shelf.spines = false;
+      this.shelfPointer = null;
+      this.keepPicture();
+      this.hall.enter();
+      if (now) {
+        this.hall.standBefore(from.ri);
+        Object.assign(this.hall.at, this.hall.to);
+      } else this.hall.stepBack(from.ri, from.i);
+      this.ui.setHall(true);
+      this.invalidate();
+    };
+    if (now) return go();
+    // (the book in front turns back to its place first)
+    this.shelf.spines = true;
+    this.invalidate();
+    clearTimeout(this.stepT);
+    this.stepT = setTimeout(go, 260);
+  }
+
+  /** From the hall to a book, on whichever plank it stands. */
+  goToBook(ri, i) {
+    const { hall, shelf } = this;
+    if (!hall.on || hall.walk) return;
+    shelf.spines = true;
+    shelf.standAt(ri, i);
+    hall.walkTo(ri, i, () => {
+      this.keepPicture();
+      hall.leave();
+      shelf.spines = false;
+      this.stage.stale = true;
+      this.ui.setHall(false);
+      this.setShelfName();
+      const e = shelf.entries[shelf.selected];
+      if (e) this.onSelect(e);
+      this.invalidate();
+    });
+  }
+
+  /** What is on the screen now, laid over what comes and fading from it. */
+  keepPicture() {
+    const c = document.getElementById('veil');
+    const from = this.renderer.domElement;
+    if (!this.lastRenderT) return;
+    c.width = Math.round(from.width / 2);
+    c.height = Math.round(from.height / 2);
+    this.draw(this.camera); // (what was drawn before is gone from its canvas)
+    c.getContext('2d').drawImage(from, 0, 0, c.width, c.height);
+    c.classList.remove('off');
+    void c.offsetWidth;
+    c.classList.add('off');
+  }
+
+  setShelfName() {
+    this.ui.setShelfName(this.shelf.mode === 'case' ? this.shelf.row.label : null);
+  }
+
+  /** The letter a book stands under in the order there is now ('' if it is no matter of letters). */
+  initialOf(meta) {
+    const n = this.sort === 'author' ? (authorName(meta.author, meta.people) || {}).surname : this.sort === 'title' ? titleKey(meta.title) : '';
+    const c = (n || '').normalize('NFD').charAt(0).toUpperCase();
+    return !n ? '' : /\p{L}/u.test(c) ? c : '#';
+  }
+
   openSelected() {
-    if (this.reader.isOpen || !this.shelf.entries.length) return;
+    if (this.reader.isOpen || this.hall.on || !this.shelf.entries.length) return;
     const e = this.shelf.entries[this.shelf.selected];
     if (!e) return;
     this.ui.closePanel();
@@ -868,6 +968,7 @@ class App {
     }
     await store.deleteBook(meta.id);
     if (meta.zotero) dontFetch([meta.zotero.key]);
+    if (meta.nas) leaveOnNas([meta.nas.id]);
     const row = this.shelf.entries;
     const idx = this.shelf.selected;
     const next = row[idx + 1] || row[idx - 1];
@@ -885,12 +986,14 @@ class App {
     }
     for (const m of metas) await store.deleteBook(m.id);
     dontFetch(metas.filter((m) => m.zotero).map((m) => m.zotero.key));
+    leaveOnNas(metas.filter((m) => m.nas).map((m) => m.nas.id));
     const cur = this.currentMeta();
     await this.loadLibrary(cur && !ids.has(cur.id) ? cur.id : null);
   }
 
   async exportBook(meta) {
     try {
+      if (meta.away) await this.pdfOf(meta);
       this.ui.toast('Exporting…', 6000);
       const { blob, name, count } = await exportAnnotated(meta);
       if (await this.giveFile(new File([blob], name, { type: 'application/pdf' }), meta.title)) this.ui.toast(count ? `Exported with ${count} mark${count === 1 ? '' : 's'}` : 'Exported');
@@ -929,9 +1032,10 @@ class App {
     this.backing = true;
     try {
       this.saveNow();
-      const file = await makeBackup(this.metas, (i, n, title) => this.ui.toast(title || 'Backup', 60000, (i + 0.5) / n));
+      const here = this.metas.filter((m) => !m.away); // (the others are on the NAS, as they were)
+      const file = await makeBackup(here, (i, n, title) => this.ui.toast(title || 'Backup', 60000, (i + 0.5) / n));
       this.ui.hideToast();
-      if (await this.giveFile(file, 'Folio')) this.ui.toast(`${this.metas.length} ${this.metas.length === 1 ? 'book' : 'books'} saved`, 3000);
+      if (await this.giveFile(file, 'Folio')) this.ui.toast(`${here.length} ${here.length === 1 ? 'book' : 'books'} saved`, 3000);
     } catch (err) {
       console.error('backup', err);
       this.ui.toast('The backup failed: ' + (err.message || err), 7000);
@@ -1191,6 +1295,186 @@ class App {
     this.showNames(this.metas.filter((m) => joined.includes(m.id)));
   }
 
+  // ---------------------------------------------------------------- a folder on the NAS (nas.js)
+  /** Is there a folder with books beside this Folio? Its books come to stand here, and what is added to it later. */
+  async findNas(asked = false) {
+    clearTimeout(this.nasT);
+    let next = NAS_REST;
+    try {
+      const lib = document.hidden && !asked ? 'same' : await readNas(asked ? '' : this.nasVersion);
+      if (!lib) return; // (there is none)
+      if (lib !== 'same') {
+        this.nasLeft = lib.left;
+        this.ui.showNas();
+        // (not while a book is carried or a panel is open: the shelf would be laid anew under your hands)
+        if (!asked && (this.shelf.lift || this.ui.panelMode || this.hall.walk)) next = NAS_SOON;
+        else {
+          await this.queueImport(0, () => this.takeNas(lib, asked));
+          this.nasVersion = lib.version;
+        }
+      }
+      if (this.nasLeft) next = NAS_SOON;
+    } catch (err) {
+      // (away from home, say)
+      console.warn('nas', err);
+      if (asked) this.ui.toast(err.message || String(err), 5000);
+    }
+    this.nasT = setTimeout(() => this.findNas(), next);
+  }
+
+  /** `asked`: by hand, so also what was removed here before. */
+  async takeNas(lib, asked) {
+    const link = loadNas();
+    if (asked) link.gone = [];
+    const first = !this.metas.some((m) => m.nas);
+    const diff = compareNas(this.metas, lib, link.gone);
+    const where = placeNas(lib.books);
+    const shelfFor = (name) => {
+      let s = this.shelves.find((x) => x.id === link.shelves[name]) || this.shelves.find((x) => x.name.toLowerCase() === name.toLowerCase().slice(0, 40));
+      if (!s) this.shelves.push((s = { id: newShelfId(), name: name.slice(0, 40) }));
+      link.shelves[name] = s.id;
+      return s;
+    };
+    const stand = (meta, book) => {
+      const { shelf, section } = where.get(book);
+      const s = shelfFor(shelf);
+      Object.assign(meta, { shelf: s.id, shelfName: s.name, section });
+    };
+    for (const { meta, book } of diff.placed) stand(meta, book);
+    const ids = new Set(this.metas.map((m) => m.id));
+    let order = this.sort === 'manual' ? this.metas.reduce((o, m) => Math.max(o, m.order || 0), 0) + 1024 : null;
+    const now = Date.now();
+    const added = diff.fresh.sort(byFolder).map((book, i) => {
+      let id = `n${book.id}`;
+      if (ids.has(id)) id += now.toString(36);
+      const meta = {
+        id,
+        title: book.title,
+        author: book.author,
+        ...shapeOf(book),
+        addedAt: now + i,
+        openedAt: 0,
+        spread: 0,
+        bookmarks: [],
+        look: chooseLook(id, book.title, null),
+        nas: { id: book.id, title: book.title, author: book.author },
+        away: true,
+        ...(order != null && { order: order++ }),
+      };
+      stand(meta, book);
+      return meta;
+    });
+    saveNas(link);
+    saveShelves(this.shelves);
+    if (diff.lost.length) {
+      await store.forgetBooks(diff.lost.map((m) => m.id));
+      const lost = new Set(diff.lost);
+      this.metas = this.metas.filter((m) => !lost.has(m));
+    }
+    await store.putBooks([...new Set([...added, ...diff.touched])]);
+    this.metas.push(...added);
+    if (first && added.length) {
+      // the folders become bookcases: show them so
+      this.group = 'shelves';
+      setPref('group', this.group);
+    }
+    if (added.length || diff.lost.length || diff.placed.length) {
+      this.ui.setCount(this.metas.length);
+      if (this.reader.isOpen) this.libraryDirty = true;
+      else {
+        const cur = this.currentMeta();
+        this.arrange(cur && this.metas.includes(cur) ? cur.id : null);
+        if (first && this.shelf.rows.length > 1) this.enterHall(true);
+        this.invalidate();
+      }
+    }
+    if (diff.renamed.length) this.showNames(diff.renamed);
+    const all = lib.books.length + lib.left;
+    if (lib.left) this.ui.toast(`Looking through the NAS: ${lib.books.length} of ${all}`, NAS_SOON + 4e3, lib.books.length / all);
+    else if (added.length || this.nasBusy) this.ui.toast(`${lib.books.length} books on the NAS`, 3000);
+    else if (asked) this.ui.toast(lib.error || (lib.books.length ? 'Nothing new on the NAS' : lib.complete ? 'There are no PDFs in the folder on the NAS' : 'Looking through the NAS …'), 3500);
+    this.nasBusy = lib.left > 0;
+  }
+
+  /** A book's PDF: the one kept here, or else fetched from the NAS, and kept from now on. */
+  async pdfOf(meta) {
+    const kept = await store.getFile(meta.id);
+    if (kept || !meta.nas) return kept;
+    let said = 0;
+    const pdf = await fetchFromNas(meta, (k) => {
+      if (performance.now() - said < 200) return;
+      said = performance.now();
+      this.ui.toast(meta.title, 60000, k);
+    });
+    this.ui.hideToast();
+    try {
+      await store.putFile(meta.id, pdf);
+      delete meta.away;
+      await store.putBook(meta);
+      this.backfillPaperTone();
+    } catch (err) {
+      console.warn('not kept', meta.title, err); // (no room left: it is fetched again next time)
+    }
+    return pdf;
+  }
+
+  /**
+   * A book from the NAS that you stand before for the first time: its first page is fetched, and if that is a cover the book
+   * gets it, with a cloth to go with it (as every book does when it is added: library.js).
+   */
+  lookInside(entry) {
+    const { meta } = entry;
+    this.unseen ||= [];
+    this.triedCovers ||= new Set();
+    if (this.triedCovers.has(meta.id) || this.unseen.includes(entry)) return;
+    this.unseen.push(entry);
+    if (!this.coverBusy) this.coverBusy = this.fetchCovers().finally(() => (this.coverBusy = null));
+  }
+
+  async fetchCovers() {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    await wait(350);
+    while (this.unseen.length) {
+      while (this.reader.active || this.hall.on) await wait(1000);
+      // (the nearest to where you are now; those you have long passed don't matter)
+      const { entries, p } = this.shelf;
+      const far = (e) => (entries.includes(e) ? Math.abs(entries.indexOf(e) - p) : 99);
+      this.unseen = this.unseen.filter((e) => far(e) < 6).sort((a, b) => far(a) - far(b));
+      const e = this.unseen.shift();
+      if (!e) break;
+      this.triedCovers.add(e.meta.id);
+      await this.fetchCover(e.meta).catch((err) => console.warn('cover', e.meta.title, err));
+    }
+  }
+
+  async fetchCover(meta) {
+    const doc = await openRemotePdf(nasUrl(meta));
+    try {
+      const { width, height } = (await doc.getPage(1)).getViewport({ scale: 1 });
+      const canvas = await renderPageToCanvas(doc, 1, 1024, Math.round((1024 * height) / width));
+      const v = await judgeCover(canvas, doc);
+      await store.putCover(meta.id, await canvasToBlob(canvas, 'image/jpeg', 0.86));
+      canvas.width = canvas.height = 1;
+      const cut = v.text ? 1 : v.designed ? await coverCut(doc).catch(() => undefined) : undefined;
+      const cur = this.metas.find((x) => x.id === meta.id);
+      if (!cur) return;
+      cur.coverV = COVER_V;
+      if (cut != null) cur.cut = cut;
+      const was = chooseLook(cur.id, cur.nas.title, null);
+      // (a cloth or a cover of your own choice stays)
+      if (v.designed && near(cur.look.cloth, was.cloth) && cur.look.coverMode === was.coverMode) {
+        const { cloth, ink, accent, coverMode } = chooseLook(cur.id, cur.nas.title, v);
+        cur.look = { ...cur.look, cloth, ink, accent, coverMode };
+        this.hall.stale = true;
+      }
+      await this.lay(cur);
+      await store.putBook(cur);
+      if (!(this.reader.active && this.reader.meta.id === cur.id)) this.shelf.refreshEntry(cur);
+    } finally {
+      doc.destroy();
+    }
+  }
+
   /** These books are called something else now. */
   showNames(metas) {
     if (!metas.length) return;
@@ -1386,6 +1670,7 @@ class App {
     if (beside) this.ui.closePanel();
     // a touch beside a popover closes it, and does nothing else (but a pen that comes down writes at once)
     if (this.ui.closePopovers() && !(this.reader.isOpen && this.reader.tool)) return;
+    if (this.hall.on) return void this.hall.pointerDown(e);
     if (this.lens) {
       // two fingers move and zoom the page, glass or not
       const l = this.lens;
@@ -1421,6 +1706,7 @@ class App {
   }
 
   onPointerMove(e) {
+    if (this.hall.on) return void this.hall.pointerMove(e);
     if (this.reader.isOpen && e.pointerType === 'mouse' && !e.buttons) {
       // the mouse near the top or the bottom brings the bars; while you're close to the text, only right at the edge, and if it stays
       const near = this.reader.zoomed;
@@ -1481,6 +1767,7 @@ class App {
   }
 
   onPointerUp(e) {
+    if (this.hall.on) return void this.hall.pointerUp(e);
     if (this.lens && this.lens.id === e.pointerId) {
       this.lens = null;
       return;
@@ -1568,6 +1855,12 @@ class App {
       this.reader.wheel(e);
       return;
     }
+    if (this.hall.on) return void this.hall.wheel(e);
+    // a pinch on a touchpad, fingers together: a step back
+    if (e.ctrlKey) {
+      if (e.deltaY > 4) this.enterHall();
+      return;
+    }
     // in the bookcase, a vertical wheel moves between shelves (one shelf per gesture)
     if (this.shelf.mode === 'case' && Math.abs(e.deltaY) > Math.abs(e.deltaX) * 1.5) {
       const now = performance.now();
@@ -1607,7 +1900,23 @@ class App {
       if (this.reader.key(e)) e.preventDefault();
       return;
     }
+    if (this.hall.on) {
+      const { hall } = this;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') hall.step(e.key === 'ArrowRight' ? 1 : -1);
+      else if (e.key === '+' || e.key === '=') hall.zoomBy(0.8);
+      else if (e.key === '-') hall.zoomBy(1.25);
+      else if (e.key === '0') hall.standBefore(this.shelf.r);
+      else if (e.key === 'Enter') this.goToBook(this.shelf.r, Math.max(0, this.shelf.selected));
+      else if (e.key === 'i') return void this.ui.openIndex();
+      else return;
+      e.preventDefault();
+      return;
+    }
     switch (e.key) {
+      case 'Escape':
+      case '-':
+        this.enterHall();
+        break;
       case 'ArrowRight':
         this.shelf.step(1);
         e.preventDefault();
@@ -1659,7 +1968,8 @@ class App {
     for (let i = 0; i < n; i++) {
       const dt = sec / n;
       this.clock += dt;
-      this.shelf.update(dt);
+      if (this.hall.on) this.hall.update(dt);
+      if (!this.hall.on || this.hall.walk) this.shelf.update(dt);
       this.reader.update(dt, this.clock);
       this.lighting.update(dt);
       this.palette.update(dt, this.lighting.evening);
@@ -1682,7 +1992,10 @@ class App {
     this.clock += dt;
 
     let busy = false;
-    if (this.shelf.update(dt)) busy = true;
+    const inHall = this.hall.on;
+    if (inHall && this.hall.update(dt)) busy = true;
+    // (while you stand before the cases the shelf rests; on your way to a book it is got ready)
+    if ((!inHall || this.hall.walk) && this.shelf.update(dt)) busy = true;
     if (this.reader.update(dt, this.clock)) busy = true;
     if (this.magnifier.enabled && this.magnifier.update(dt)) busy = true;
     const lightFps = this.lighting.update(dt);
@@ -1693,7 +2006,7 @@ class App {
     }
 
     // pending open once the shelf has settled
-    if (this.pending && this.pending.id && !this.pending.page && !this.reader.isOpen) {
+    if (this.pending && this.pending.id && !this.pending.page && !this.reader.isOpen && !this.hall.on) {
       const e = this.shelf.entries[this.shelf.selected];
       if (e && e.meta.id === this.pending.id && Math.abs(this.shelf.p - this.shelf.selected) < 0.02 && Math.abs(e.yaw) < 0.04) {
         const at = this.pending.at ?? null;
@@ -1702,7 +2015,7 @@ class App {
       }
     }
 
-    if (this.titles.update(dt, this.shelf.p)) busy = true;
+    if (!this.hall.on && this.titles.update(dt, this.shelf.p)) busy = true;
     if (this.peek) this.placePeek();
 
     // camera: zoom/pan while reading
@@ -1720,24 +2033,29 @@ class App {
     if (busy) this.dirty = Math.max(this.dirty, 2);
     // a light alone needs only the frames it asks for (flames, leaves and rain 30 a second, or 15 where that is
     // hard work, a lamp none): kinder to the battery during a long sitting
-    if (lightFps && !busy && this.dirty === 0 && t - (this.lastRenderT || 0) >= 1 / (lightFps + 1)) {
+    if (lightFps && !busy && !this.hall.on && this.dirty === 0 && t - (this.lastRenderT || 0) >= 1 / (lightFps + 1)) {
       this.dirty = 1;
       this.lightOnly = true;
     }
     if (this.dirty > 0) {
       this.lastRenderT = t;
       this.dirty--;
-      this.lighting.beforeRender(this.renderer);
-      this.lamps.update();
-      this.reader.beforeRender(this.renderer, cam);
-      this.stage.render(this.renderer, cam);
-      // The page's background is drawn here too, so that every pixel leaves this canvas finished. (A clear canvas over the
-      // page would have to ask the browser to add light to it, and not every browser does: some cut it off.)
-      this.renderer.setClearColor(this.palette.bg, 1);
-      this.renderer.render(this.scene, cam);
-      this.renderer.setClearColor(0x000000, 0);
-      if (this.magnifier.enabled && this.reader.isOpen) this.magnifier.render(this.renderer, this.scene, cam, this.stage.uniforms.under.value, this.reader.model.group.position.z);
+      this.draw(cam);
     }
+  }
+
+  draw(cam) {
+    if (this.hall.on) return this.hall.render(this.renderer);
+    this.lighting.beforeRender(this.renderer);
+    this.lamps.update();
+    this.reader.beforeRender(this.renderer, cam);
+    this.stage.render(this.renderer, cam);
+    // The page's background is drawn here too, so that every pixel leaves this canvas finished. (A clear canvas over the
+    // page would have to ask the browser to add light to it, and not every browser does: some cut it off.)
+    this.renderer.setClearColor(this.palette.bg, 1);
+    this.renderer.render(this.scene, cam);
+    this.renderer.setClearColor(0x000000, 0);
+    if (this.magnifier.enabled && this.reader.isOpen) this.magnifier.render(this.renderer, this.scene, cam, this.stage.uniforms.under.value, this.reader.model.group.position.z);
   }
 }
 
