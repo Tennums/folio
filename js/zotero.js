@@ -128,19 +128,19 @@ export function takeNames(meta, book) {
   return true;
 }
 
-/** A PDF in Zotero as importFiles takes a file: fetched only when its turn comes. */
+/** A PDF in Zotero as importFiles takes a file: fetched only when its turn is near. */
 export function remoteFile(book) {
   return {
     name: book.file,
     type: 'application/pdf',
     size: 0,
     book,
-    async arrayBuffer() {
+    async fetch() {
       const res = await fetch(`zotero/file/${book.key}`, { cache: 'no-store' });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
-      const buf = await res.arrayBuffer();
-      this.size = buf.byteLength;
-      return buf;
+      const pdf = await res.blob();
+      this.size = pdf.size;
+      return pdf;
     },
   };
 }

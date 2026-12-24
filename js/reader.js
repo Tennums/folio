@@ -210,9 +210,8 @@ export class Reader {
     Promise.all([store.getFile(this.meta.id), known])
       .then(([blob]) => {
         if (!blob) throw new Error('The PDF file for this book is missing.');
-        return blob.arrayBuffer();
+        return openPdf(blob);
       })
-      .then((buf) => openPdf(buf))
       .then((doc) => {
         if (!this.active || this.visit !== visit) {
           doc.destroy();

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { collectionTree, placeBooks, takeNames } from '../js/zotero.js';
-import { digest, peopleOf, titleOf } from '../server/zotero.mjs';
+import { Zotero, digest, peopleOf, titleOf } from '../server/zotero.mjs';
 
 // (in the browser the page's import map says where three.js is)
 registerHooks({ resolve: (name, context, next) => next(name === 'three' ? new URL('../vendor/three/three.module.min.js', import.meta.url).href : name, context) });
@@ -76,4 +76,48 @@ test('sorted under the family name Zotero has', () => {
   const book = (id, given, family) => ({ id, title: id, author: `${given} ${family}`, people: [{ given, family }], addedAt: 0 });
   const { rows } = layout([book('1', 'Jan', 'Van den Broeck'), book('2', 'An', 'Smets')], { group: 'author' });
   assert.deepEqual(rows[0].sections.map((s) => s.label), ['S', 'V']);
+});
+
+test('after a change only what changed is read again', async (t) => {
+  let version = 1;
+  let gone = [];
+  let items = [];
+  for (let i = 0; i < 150; i++) {
+    const n = String(i).padStart(4, '0');
+    items.push({ v: 1, key: `ITEM${n}`, itemType: 'book', title: `Boek ${i}`, creators: [], collections: [] }, { v: 1, ...pdf(`PDFS${n}`, { parentItem: `ITEM${n}` }) });
+  }
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (url, { headers }) => {
+    const u = new URL(url);
+    const q = u.searchParams;
+    asked.push(u.pathname + u.search);
+    const h = { 'last-modified-version': String(version) };
+    if (u.pathname.endsWith('/deleted')) return Response.json({ items: gone }, { headers: h });
+    if (u.pathname.endsWith('/collections')) return Response.json([], { headers: { ...h, 'total-results': '0' } });
+    if (headers['If-Modified-Since-Version'] === String(version)) return new Response(null, { status: 304, headers: h });
+    const list = items.filter((d) => d.v > +(q.get('since') || 0) && (q.get('includeTrashed') || !d.deleted));
+    const from = +(q.get('start') || 0);
+    return Response.json(list.slice(from, from + +q.get('limit')).map((data) => ({ data })), { headers: { ...h, 'total-results': String(list.length) } });
+  });
+  const z = new Zotero({ key: 'k', group: '1' });
+  assert.equal((await z.library()).books.length, 150);
+
+  version = 2;
+  Object.assign(items[0], { v: 2, title: 'Verbeterd' });
+  Object.assign(items[2], { v: 2, deleted: 1 }); // (in the bin: its PDF goes with it)
+  gone = ['ITEM0002', 'PDFS0002'];
+  items = items.filter((d) => !gone.includes(d.key));
+  asked.length = 0;
+  const { books } = await z.library();
+  assert.equal(books.length, 148);
+  assert.equal(books.find((b) => b.key === 'PDFS0000').title, 'Verbeterd');
+  assert.ok(asked.length <= 4, asked.join('\n'));
+
+  version = 3; // … and out of the bin again
+  gone = [];
+  Object.assign(items.find((d) => d.key === 'ITEM0001'), { v: 3, deleted: 0 });
+  assert.equal((await z.library()).books.length, 149);
+  asked.length = 0;
+  await z.library();
+  assert.equal(asked.length, 1);
 });

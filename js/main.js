@@ -322,7 +322,7 @@ class App {
         }
         let doc = null;
         try {
-          doc = await openPdf(await blob.arrayBuffer());
+          doc = await openPdf(blob);
           if (unsure(m)) await this.judge(m, doc);
           if (m.pageTone && m.inner != null) continue;
           const { tone, inner } = await samplePages(doc, fromOf(m));
@@ -844,18 +844,18 @@ class App {
   /** Bind every book in cloth or leather, and new books too. */
   async setMaterialAll(kind) {
     setDefaultBinding(kind);
-    for (const meta of this.metas) {
-      if ((meta.look.material || 'cloth') === kind) continue;
+    const changed = this.metas.filter((m) => (m.look.material || 'cloth') !== kind);
+    for (const meta of changed) {
       meta.look = { ...meta.look, material: kind };
-      const e = this.shelf.entries.find((x) => x.meta.id === meta.id);
+      const e = this.shelf.all.get(meta.id); // (on whichever shelf it stands)
       if (e) {
         e.meta = meta;
         e.look = meta.look;
         if (e.mats) restyleBookMaterials(e.mats, meta.look);
       }
-      await store.putBook(meta);
     }
     this.invalidate();
+    await store.putBooks(changed);
   }
 
   async removeBook(meta) {

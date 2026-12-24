@@ -16,11 +16,9 @@ const DOC_OPTS = {
   enableXfa: false,
 };
 
-export async function openPdf(bytes) {
-  // pdf.js transfers (detaches) the buffer it is given, so hand it a copy.
-  const data = bytes instanceof Uint8Array ? bytes.slice() : new Uint8Array(bytes.slice(0));
-  const task = pdfjsLib.getDocument({ data, ...DOC_OPTS });
-  return task.promise;
+/** Open a stored PDF. (pdf.js takes over the bytes it is given: they are read for it alone, so there is no second copy.) */
+export async function openPdf(blob) {
+  return pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), ...DOC_OPTS }).promise;
 }
 
 export async function readMeta(doc, fileName) {
