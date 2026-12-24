@@ -16,11 +16,12 @@ function newId() {
  * Import files one at a time (keeps memory low on iPad).
  *   shelf, shelfName  put the new books on one of your shelves
  *   sectionFor(file)  their section on it (a folder's subfolder), or null
+ *   metaFor(file, meta)  change what is known about it (its title, its author) before it is bound and stored
  *   onAdded(meta)     after each book is stored
  * @returns {Promise<{added: object[], skipped: string[], failed: string[], known: {meta, file}[]}>}
  *   known: files that were already in the library, with the book they are
  */
-export async function importFiles(files, existing, onProgress, { shelf = null, shelfName = null, order = null, sectionFor = null, onAdded = null } = {}) {
+export async function importFiles(files, existing, onProgress, { shelf = null, shelfName = null, order = null, sectionFor = null, metaFor = null, onAdded = null } = {}) {
   const added = [];
   const skipped = [];
   const failed = [];
@@ -46,6 +47,8 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
         continue;
       }
       const m = await readMeta(doc, file.name);
+      const names = { title: m.title, author: m.author };
+      if (metaFor) metaFor(file, names);
       const outline = await readOutline(doc);
       const coverW = 1024;
       const cover = await renderPageToCanvas(doc, 1, coverW, Math.round(coverW / m.coverAspect));
@@ -53,11 +56,10 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
       const coverBlob = await canvasToBlob(cover, 'image/jpeg', 0.86);
       cover.width = cover.height = 1;
       const id = newId();
-      const look = chooseLook(id, m.title, analysis);
+      const look = chooseLook(id, names.title, analysis);
       const meta = {
         id,
-        title: m.title,
-        author: m.author,
+        ...names,
         pages: m.pages,
         aspect: m.aspect,
         pageW: m.pageW,
@@ -82,6 +84,7 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
       if (fromFor(meta) > 1) meta.from = fromFor(meta);
       await store.addBook(meta, new Blob([buf], { type: 'application/pdf' }), coverBlob);
       known.add(fp);
+      byPrint.set(fp, meta);
       added.push(meta);
       onAdded && onAdded(meta);
     } catch (err) {

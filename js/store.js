@@ -2,7 +2,8 @@
 //
 // stores
 //   books  { id, title, author, pages, aspect, size, fileName, addedAt, openedAt, spread (leaves on the left), from, cut (leaves.js), bookmarks[], look{}, outline?,
-//            shelf?, shelfName? (one of your shelves), order? (your own order) }
+//            shelf?, shelfName? (one of your shelves), order? (your own order),
+//            zotero?, people? (zotero.js) }
 //   files  { id, blob }                 — the original PDF
 //   covers { id, blob }                 — JPEG of page 1, rendered once at import
 //   marks  { key:"<id>|<page>", bookId, page, strokes[] }

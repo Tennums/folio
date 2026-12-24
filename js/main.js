@@ -16,6 +16,7 @@ import { Loupe } from './loupe.js';
 import * as store from './store.js';
 import { makeBackup, openBackup, restoreBackup } from './backup.js';
 import { importFiles, exportAnnotated, folderShelves, filesFromDrop } from './library.js';
+import { dontFetch, loadLink, placeBooks, readLibrary, remoteFile, saveLink, takeNames } from './zotero.js';
 import { fromFor, fromOf, relay } from './leaves.js';
 import { openPdf, renderPageToCanvas, samplePages, TONE_V } from './pdfdoc.js';
 import { COVER_V, coverCut, judgeCover } from './cover.js';
@@ -140,6 +141,7 @@ class App {
     this.lighting.restore(); // the room light left on last time
     this.ui.syncLight(this.lighting);
     store.persist();
+    this.findZotero();
     requestAnimationFrame((t) => this.frame(t));
     setTimeout(() => this.reader.warm(), 1500); // the open book's parts and shaders, before the first one opens
   }
@@ -863,6 +865,7 @@ class App {
       return;
     }
     await store.deleteBook(meta.id);
+    if (meta.zotero) dontFetch([meta.zotero.key]);
     const row = this.shelf.entries;
     const idx = this.shelf.selected;
     const next = row[idx + 1] || row[idx - 1];
@@ -879,6 +882,7 @@ class App {
       return;
     }
     for (const m of metas) await store.deleteBook(m.id);
+    dontFetch(metas.filter((m) => m.zotero).map((m) => m.zotero.key));
     const cur = this.currentMeta();
     await this.loadLibrary(cur && !ids.has(cur.id) ? cur.id : null);
   }
@@ -991,28 +995,39 @@ class App {
     const loose = groups.find((g) => !g.name);
     if (loose && groups.length === 1) loose.name = 'New shelf';
     else if (loose) groups = groups.filter((g) => g !== loose);
+    await this.takeGroups(groups);
+    if (loose && loose.name === '') this.addFiles(loose.files); // (next in the queue)
+  }
+
+  /**
+   * Files in groups, a shelf each: { name, files, sectionOf: Map(file → section), shelfId? (the shelf, if it is still
+   * there) }. metaFor: importFiles; onKnown(meta, file): a file that was here already, true if that changed the book;
+   * quiet: it came by itself, so the view stays as it is, and only what is new is worth a word.
+   */
+  async takeGroups(groups, { metaFor = null, onKnown = null, quiet = false } = {}) {
     const total = groups.reduce((n, g) => n + g.files.length, 0);
     const reading = this.reader.isOpen;
     let done = 0;
     let lastId = null;
     const report = { added: 0, moved: 0, skipped: 0, failed: [], shelves: [] };
     try {
-      if (this.group !== 'shelves') {
+      if (this.group !== 'shelves' && !quiet) {
         this.group = 'shelves';
         setPref('group', this.group);
         this.ui.setSortLabel(this.arrangeLabel());
       }
       for (const g of groups) {
         const name = g.name.trim().slice(0, 40) || 'New shelf';
-        let s = this.shelves.find((x) => x.name.toLowerCase() === name.toLowerCase());
+        let s = this.shelves.find((x) => x.id === g.shelfId) || this.shelves.find((x) => x.name.toLowerCase() === name.toLowerCase());
         if (!s) {
           s = { id: newShelfId(), name };
           this.shelves.push(s);
           saveShelves(this.shelves);
         }
+        g.shelfId = s.id;
         report.shelves.push(s);
         // show the shelf straight away, and let it fill
-        if (!reading) {
+        if (!reading && !quiet) {
           this.arrange(null, { animate: true });
           const ri = this.shelf.rows.findIndex((r) => r.shelfId === s.id);
           if (ri >= 0) this.shelf.goToRow(ri);
@@ -1027,6 +1042,7 @@ class App {
             shelfName: s.name,
             order,
             sectionFor: (f) => g.sectionOf.get(f),
+            metaFor,
             onAdded: (m) => {
               this.metas.push(m);
               lastId = m.id;
@@ -1036,14 +1052,16 @@ class App {
         );
         done += g.files.length;
         const moved = [];
+        const renamed = [];
         for (const { meta, file } of res.known) {
+          if (onKnown && onKnown(meta, file)) renamed.push(meta);
           if (meta.shelf) continue;
           meta.shelf = s.id;
           meta.shelfName = s.name;
           meta.section = g.sectionOf.get(file) || null;
           moved.push(meta);
         }
-        if (moved.length) await store.putBooks(moved);
+        if (moved.length || renamed.length) await store.putBooks([...new Set([...moved, ...renamed])]);
         report.added += res.added.length;
         report.moved += moved.length;
         report.skipped += res.skipped.length - moved.length;
@@ -1057,21 +1075,99 @@ class App {
         const secs = new Set(this.metas.filter((m) => report.shelves.some((x) => x.id === m.shelf) && m.section).map((m) => m.shelf + '|' + m.section)).size;
         said.push(`${n} added to ${shelfNames}${secs ? ` in ${secs} section${secs === 1 ? '' : 's'}` : ''}`);
       } else said.push(`Nothing new for ${shelfNames}`);
-      this.importDone({ skipped: report.skipped, failed: report.failed, said }, 4200);
+      if (!quiet || report.added || report.moved) this.importDone({ skipped: quiet ? 0 : report.skipped, failed: quiet ? [] : report.failed, said }, 4200);
+      else this.ui.hideToast();
       clearTimeout(this.importT);
       this.importT = 0;
       if (reading) this.libraryDirty = true;
       else {
-        await this.loadLibrary(lastId || (this.currentMeta() && this.currentMeta().id));
+        await this.loadLibrary((!quiet && lastId) || (this.currentMeta() && this.currentMeta().id));
         const last = report.shelves[report.shelves.length - 1];
         const ri = this.shelf.rows.findIndex((r) => r.shelfId === last.id);
-        if (ri >= 0 && ri !== this.shelf.r) this.shelf.goToRow(ri);
+        if (!quiet && ri >= 0 && ri !== this.shelf.r) this.shelf.goToRow(ri);
       }
     } finally {
       clearTimeout(this.importT);
       this.importT = 0;
     }
-    if (loose && loose.name === '') this.addFiles(loose.files); // (next in the queue)
+  }
+
+  // ---------------------------------------------------------------- Zotero (zotero.js)
+  /** Is there a Zotero library beside this Folio? Then it can be chosen from, and what is new in it comes in. */
+  async findZotero() {
+    try {
+      const lib = await readLibrary();
+      if (!lib) return;
+      this.ui.showZotero();
+      await this.queueImport(0, () => this.takeZotero(lib, true));
+    } catch (err) {
+      // (away from home, say: there is nothing to be done about it now)
+      console.warn('zotero', err);
+      if (loadLink().follow.length) this.ui.showZotero();
+    }
+  }
+
+  /** Bring in these collections, and from now on whatever is added to them. */
+  followZotero(lib, follow) {
+    const link = loadLink();
+    link.follow = follow;
+    // (asked for by hand: also what was removed here before)
+    const asked = new Set([...placeBooks(lib, follow).values()].flatMap((g) => g.books.map((b) => b.book.key)));
+    link.gone = link.gone.filter((k) => !asked.has(k));
+    saveLink(link);
+    return this.queueImport(asked.size, () => this.takeZotero(lib, false));
+  }
+
+  async takeZotero(lib, quiet) {
+    const link = loadLink();
+    const books = new Map(lib.books.map((b) => [b.key, b]));
+    // the names of what is here
+    const renamed = this.metas.filter((m) => m.zotero && books.has(m.zotero.key) && takeNames(m, books.get(m.zotero.key)));
+    if (renamed.length) {
+      await store.putBooks(renamed);
+      this.showNames(renamed);
+    }
+    // the books that aren't
+    const have = new Set([...link.gone, ...this.metas.map((m) => m.zotero && m.zotero.key)]);
+    const groups = [];
+    for (const [key, { name, books: its }] of placeBooks(lib, link.follow)) {
+      const sectionOf = new Map(its.filter((b) => !have.has(b.book.key)).map((b) => [remoteFile(b.book), b.section]));
+      if (sectionOf.size) groups.push({ key, name, shelfId: link.shelves[key], files: [...sectionOf.keys()], sectionOf });
+    }
+    if (!groups.length) {
+      if (!quiet) this.ui.toast(renamed.length ? `${renamed.length} renamed` : 'Nothing new', 2200);
+      return;
+    }
+    const known = [];
+    const twice = [];
+    await this.takeGroups(groups, {
+      quiet,
+      metaFor: (file, names) => takeNames(names, file.book),
+      onKnown: (meta, { book }) => {
+        // the same PDF under two items: the first gives it its name
+        if (meta.zotero && meta.zotero.key !== book.key && books.has(meta.zotero.key)) {
+          twice.push(book.key);
+          return false;
+        }
+        known.push(meta.id);
+        return takeNames(meta, book);
+      },
+    });
+    dontFetch(twice);
+    const now = loadLink();
+    for (const g of groups) if (g.shelfId) now.shelves[g.key] = g.shelfId;
+    saveLink(now);
+    this.showNames(this.metas.filter((m) => known.includes(m.id)));
+  }
+
+  /** These books are called something else now. */
+  showNames(metas) {
+    if (!metas.length) return;
+    for (const m of metas) this.shelf.refreshEntry(m);
+    if (this.reader.isOpen) this.libraryDirty = true;
+    else this.relayout();
+    this.titles.set(this.shelf.entries.map((e) => e.meta));
+    this.invalidate();
   }
 
   /** While a folder comes in: stand the new books on the shelf every couple of seconds. */
@@ -1111,7 +1207,7 @@ class App {
    * are still to be done.
    */
   queueImport(count, job) {
-    if (this.importing) this.ui.toast(`${count} more to come`, 1600);
+    if (this.importing && count) this.ui.toast(`${count} more to come`, 1600);
     this.importing = (this.importing || 0) + 1;
     this.imports = (this.imports || Promise.resolve()).then(job).catch((err) => {
       console.error('import', err);

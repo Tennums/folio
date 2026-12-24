@@ -469,13 +469,21 @@ export function titleParts(title) {
 }
 
 /** An author, from the whole name to the shortest a spine may have room for: the family name. */
-function names(author) {
+function names(author, known = null) {
+  const short = (family) => (family.length < 3 ? family.join(' · ') : family[0] + ' et al.');
+  if (known && known.length) {
+    const full = known.map((p) => [p.given, p.family].filter(Boolean).join(' '));
+    const family = known.map((p) => p.family);
+    const out = [full.length > 3 ? full[0] + ' et al.' : full.join(' · ')];
+    for (const s of [short(family), family[0]]) if (s.length < out.at(-1).length) out.push(s);
+    return out;
+  }
   const all = String(author || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
   if (!all) return [];
   const people = all.split(/\s*(?:;|&| and | und )\s*/).filter(Boolean);
   const family = people.map((p) => (p.includes(',') ? p.split(',')[0] : p.replace(/\s+(jr|sr|i{1,3})\.?$/i, '').split(' ').pop()));
   const out = [people.join(' · ')];
-  for (const s of [family.length < 3 ? family.join(' · ') : family[0] + ' et al.', family[0]]) if (s.length < out.at(-1).length) out.push(s);
+  for (const s of [short(family), family[0]]) if (s.length < out.at(-1).length) out.push(s);
   return out;
 }
 
@@ -610,7 +618,7 @@ export function spineArt(meta, look, arc, H, face, aniso, res = 66) {
   x.translate(mid, 0);
   x.rotate(Math.PI / 2);
   const [main, rest] = titleParts(meta.title);
-  const who = names(meta.author);
+  const who = names(meta.author, meta.people);
   const tall = Math.min(0.98 * k, (flat * 0.6) / 0.69); // capitals no taller than the flat of the spine takes
   const text = Math.min(1.02 * k, (flat * 0.78) / 0.95);
   const aSize = Math.min(0.72 * k, (flat * 0.42) / 0.47);
@@ -767,7 +775,7 @@ export function coverArt(meta, look, W, H, aniso, res = 72) {
   }
 
   // the author at the foot
-  const who = names(meta.author)[0];
+  const who = names(meta.author, meta.people)[0];
   let end = foot + 0.55 * k;
   if (who) {
     const s = 0.74 * k;
