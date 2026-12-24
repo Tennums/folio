@@ -1,13 +1,14 @@
-// Sets an EPUB in type: what comes out is a PDF, so that everything a book can do here (marks, words, search, flags, export)
+// Sets an EPUB or a Kindle book in type: what comes out is a PDF, so that everything a book can do here (marks, words, search, flags, export)
 // it can do as well. The browser lays every chapter out, in columns as large as a page, with the book's own styles; from
 // where each word came to stand the pages are written (pdfwrite.js), in Folio's own types.
 //
 // A chapter is laid out in a frame that may run nothing and fetch nothing: whatever is in the file, it stays there.
 
-import { estimate, openEpub, PAGE, pictureOf, plainText, resolve, TEXT_H, viewOf } from './epub.js';
+import { EBOOK, isEbookType, openEbook } from './ebook.js';
+import { estimate, PAGE, pictureOf, plainText, resolve, TEXT_H, viewOf } from './epub.js';
 import { DrawnFace, Face, num, Pdf } from './pdfwrite.js';
 
-/** How EPUBs are set (meta.epub). */
+/** How EPUBs and Kindle books are set (meta.epub). */
 export const EPUB_V = 1;
 
 const base = new URL('../', import.meta.url).href;
@@ -213,7 +214,7 @@ class Setter {
       p.blob = type ? blob.slice(0, blob.size, type) : blob;
       p.url = URL.createObjectURL(p.blob);
     } catch (err) {
-      console.warn('epub', err.message);
+      console.warn('ebook', err.message);
     }
     return p;
   }
@@ -227,7 +228,7 @@ class Setter {
       if (pic && pic.type === 'image/jpeg' && pic.plain && pic.bits === 8 && (pic.parts === 1 || pic.parts === 3) && !pic.turned) p.id = this.pdf.jpeg(p.blob, pic);
       else p.id = await this.redrawn(img, pic && pic.type);
     } catch (err) {
-      console.warn('epub', err);
+      console.warn('ebook', err);
     }
     return p.id;
   }
@@ -906,7 +907,7 @@ class Setter {
 
   async run(step) {
     const { book } = this;
-    const hasCover = book.cover && !book.fixed ? await this.coverPage().catch((err) => (console.warn('epub cover', err), false)) : false;
+    const hasCover = book.cover && !book.fixed ? await this.coverPage().catch((err) => (console.warn('ebook cover', err), false)) : false;
     if (hasCover) this.numbers = 1;
     // the longest chapter says how large the book has its letters
     const files = await Promise.all(book.spine.map(async (p) => (/^image\//.test(book.types.get(p) || '') ? 0 : (await book.blob(p)).size)));
@@ -927,12 +928,12 @@ class Setter {
         if (twice) this.spots.set(path, { page: 0, y: PAGE.h });
         else shown += await this.write(path, fixed);
       } catch (err) {
-        console.warn('epub', path, err);
+        console.warn('ebook', path, err);
       }
       done += files[i];
       step(done / all);
     }
-    if (!shown) throw new Error('There is nothing to read in this EPUB');
+    if (!shown) throw new Error('There is nothing to read in this book');
     const spot = ([path, frag]) => this.spots.get(`${path}#${frag}`) || this.spots.get(path) || null;
     for (const [link, to] of this.links) link.to = spot(to);
     const outline = [];
@@ -949,10 +950,10 @@ class Setter {
   }
 }
 
-/** A file from an EPUB's name or type. */
-export const isEpub = (f) => /epub/i.test(f.type) || /\.epub$/i.test(f.name);
+/** Is a file one of those, by its name or type? */
+export const isEbook = (f) => isEbookType(f.type) || EBOOK.test(f.name);
 
-/** An opened EPUB (openEpub) → { pdf: Blob, cover: whether page 1 is its cover }. `step` (0 … 1) as it goes. One at a time. */
+/** An opened book (openEbook) → { pdf: Blob, cover: whether page 1 is its cover }. `step` (0 … 1) as it goes. One at a time. */
 let turn = Promise.resolve();
 export function typeset(book, step = () => {}) {
   const job = turn.then(async () => {
@@ -969,4 +970,4 @@ export function typeset(book, step = () => {}) {
   return job;
 }
 
-export { openEpub };
+export { openEbook };

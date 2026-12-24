@@ -1,9 +1,11 @@
 // Books from a folder beside this Folio, a NAS for instance (server/books.mjs). There may be thousands, so only what they
-// are called and how thick they are comes along; a PDF is fetched when you open it, and stays from then on (an EPUB is set in
-// type then, typeset.js). Each folder is a bookcase of its own, what lies under it its sections. Nothing is ever written back.
+// are called and how thick they are comes along; a PDF is fetched when you open it, and stays from then on (an EPUB or a
+// Kindle book is set in type then, typeset.js). Each folder is a bookcase of its own, what lies under it its sections. Nothing is ever written back.
 //
-// On a book: nas { id (in the folder), title, author (as the folder last had them) }, away: true while its PDF is not here; epub: it is one (while it is away its
-// number of pages is a guess)
+// On a book: nas { id (in the folder), title, author (as the folder last had them) }, away: true while its PDF is not here; epub: it is
+// one, or a Kindle book (while it is away its number of pages is a guess)
+
+import { typeOf } from './ebook.js';
 
 const KEPT = 'folio.nas';
 const LOOSE = 'Books'; // what lies in no folder
@@ -49,7 +51,7 @@ export async function askNas() {
 }
 
 export const nasUrl = (meta) => new URL(`nas/file/${meta.nas.id}`, location.href).href;
-/** The picture an EPUB has for its cover. */
+/** The picture an EPUB or a Kindle book has for its cover. */
 export const nasCover = (meta) => new URL(`nas/cover/${meta.nas.id}`, location.href).href;
 
 /** Its file, whole. `step` (0 … 1) as it comes in. */
@@ -70,7 +72,7 @@ export async function fetchFromNas(meta, step = () => {}) {
     if (all) step(Math.min(1, got / all));
   }
   if (all && got < all) throw new Error('The connection to the NAS broke off');
-  return new Blob(parts, { type: meta.epub ? 'application/epub+zip' : 'application/pdf' });
+  return new Blob(parts, { type: typeOf(meta.fileName || '') });
 }
 
 // ------------------------------------------------------------------ where they stand

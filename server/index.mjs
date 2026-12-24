@@ -5,10 +5,10 @@
 //
 // … and on a folder with books, on a NAS for instance (books.mjs):
 //
-//   GET /nas/library         its PDFs and EPUBs, with their folders, titles, authors and sizes; ?have=<version>: 204 if that is still so
+//   GET /nas/library         its PDFs, EPUBs and Kindle books, with their folders, titles, authors and sizes; ?have=<version>: 204 if that is still so
 //   POST /nas/refresh        look through the folder now, not when it is due again
 //   GET /nas/file/<id>       one of them, or a part of it (Range)
-//   GET /nas/cover/<id>      the picture on the cover of an EPUB
+//   GET /nas/cover/<id>      the picture on the cover of an EPUB or a Kindle book
 //
 // No sign-in of its own: whoever reaches this can read the library. Keep it behind a proxy that asks who is there.
 
@@ -18,7 +18,8 @@ import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { openEpub, pictureOf } from '../js/epub.js';
+import { openEbook, typeOf } from '../js/ebook.js';
+import { pictureOf } from '../js/epub.js';
 import { Books } from './books.mjs';
 import { Zotero } from './zotero.mjs';
 
@@ -84,7 +85,7 @@ async function fromBooks(path, query, req, res) {
   const s = await stat(file).catch(() => null);
   if (!s || !s.isFile()) return json(res, 404, { error: 'The book is not in its folder any more' });
   if (path.startsWith('cover/')) return coverOf(epub && file, res);
-  const head = { 'Content-Type': epub ? 'application/epub+zip' : 'application/pdf', 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes' };
+  const head = { 'Content-Type': typeOf(file), 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes' };
   const part = partOf(req.headers.range, s.size);
   if (part === null) {
     res.writeHead(416, { 'Content-Range': `bytes */${s.size}` });
@@ -97,7 +98,7 @@ async function fromBooks(path, query, req, res) {
 }
 
 async function coverOf(file, res) {
-  const book = file && (await openEpub(await openAsBlob(file)));
+  const book = file && (await openEbook(await openAsBlob(file)));
   const pic = book && book.cover && new Uint8Array(await (await book.blob(book.cover)).arrayBuffer());
   const kind = pic && pictureOf(pic); // (never what the book says it is)
   if (!kind) return json(res, 404, { error: 'It has no cover' });

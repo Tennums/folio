@@ -1,6 +1,6 @@
-// Import PDFs and EPUBs into the library and export them back out with annotations flattened in.
+// Import PDFs, EPUBs and Kindle books into the library and export them back out with annotations flattened in.
 
-import { EPUB_V, isEpub, openEpub, typeset } from './typeset.js';
+import { EPUB_V, isEbook, openEbook, typeset } from './typeset.js';
 import { openPdf, readMeta, readOutline, renderPageToCanvas, canvasToBlob } from './pdfdoc.js';
 import { chooseLook } from './textures.js';
 import { bookDims } from './book3d.js';
@@ -54,7 +54,7 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
       fetchAhead(i);
       // (a copy: a chosen file may be moved or changed)
       let pdf = await (coming.get(i) || file.arrayBuffer().then((buf) => new Blob([buf], { type: 'application/pdf' })));
-      const epub = isEpub(file) ? await openEpub(pdf) : null;
+      const epub = isEbook(file) ? await openEbook(pdf) : null;
       if (!epub) doc = await openPdf(pdf);
       const fp = `${epub ? epub.print : (doc.fingerprints && doc.fingerprints[0]) || ''}:${file.size}`;
       if (known.has(fp)) {
@@ -122,7 +122,7 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
 }
 
 /** A file that can be a book here. */
-export const isBook = (f) => /pdf/i.test(f.type) || /\.pdf$/i.test(f.name) || isEpub(f);
+export const isBook = (f) => /pdf/i.test(f.type) || /\.pdf$/i.test(f.name) || isEbook(f);
 
 /** What judgeCover says, where the book itself says that its first page is the cover. */
 export const knownCover = (canvas) => ({ ...analyseCover(canvas), designed: true, filled: true, text: false });
@@ -269,6 +269,6 @@ export async function exportAnnotated(meta) {
     }
   }
   const out = await pdf.save();
-  const base = (meta.fileName || meta.title || 'book').replace(/\.(pdf|epub)$/i, '');
+  const base = (meta.fileName || meta.title || 'book').replace(/\.(pdf|epub|mobi|azw3?)$/i, '');
   return { blob: new Blob([out], { type: 'application/pdf' }), name: `${base} (annotated).pdf`, count };
 }

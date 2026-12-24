@@ -17,7 +17,7 @@ import { Loupe } from './loupe.js';
 import * as store from './store.js';
 import { makeBackup, openBackup, restoreBackup } from './backup.js';
 import { importFiles, exportAnnotated, folderShelves, filesFromDrop, knownCover } from './library.js';
-import { EPUB_V, openEpub, typeset } from './typeset.js';
+import { EPUB_V, openEbook, typeset } from './typeset.js';
 import { dontFetch, loadLink, placeBooks, readLibrary, remoteFile, saveLink, takeNames, takeSource } from './zotero.js';
 import { askNas, byFolder, compareNas, fetchFromNas, leaveOnNas, loadNas, nasCover, nasUrl, placeNas, readNas, saveNas, shapeOf } from './nas.js';
 import { fromFor, fromOf, relay } from './leaves.js';
@@ -1095,7 +1095,7 @@ class App {
   async takeFolder(files, pathOf) {
     let groups = folderShelves(files, pathOf);
     if (!groups.length) {
-      this.ui.toast('No PDFs or EPUBs in that folder', 2600);
+      this.ui.toast('No PDFs or e-books in that folder', 2600);
       return;
     }
     // without folder paths (an older iPad) the files still make one new shelf; loose files dropped beside
@@ -1431,7 +1431,7 @@ class App {
       const said = [[added, 'new'], [diff.placed, 'moved'], [diff.changed, 'changed'], [diff.renamed, 'renamed'], [diff.lost, 'gone']].filter(([l]) => l.length).map(([l, w]) => `${l.length} ${w}`);
       if (!said.length && lib.books.length) said.push('nothing has changed');
       if (lib.unread) said.push(`${lib.unread} can’t be read`);
-      this.ui.toast(lib.error || (lib.busy ? 'Still looking through the NAS: what is new comes in by itself' : said.length ? `On the NAS: ${said.join(', ')}` : 'There are no PDFs or EPUBs in the folder on the NAS'), lib.error ? 6000 : 4500);
+      this.ui.toast(lib.error || (lib.busy ? 'Still looking through the NAS: what is new comes in by itself' : said.length ? `On the NAS: ${said.join(', ')}` : 'There are no PDFs or e-books in the folder on the NAS'), lib.error ? 6000 : 4500);
     } else if (added.length || this.nasBusy) this.ui.toast(`${lib.books.length} books on the NAS`, 3000);
     this.nasBusy = lib.left > 0;
   }
@@ -1460,9 +1460,9 @@ class App {
     return pdf;
   }
 
-  /** An EPUB from the NAS becomes a PDF (typeset.js); only now it is known how many pages it has. */
+  /** An EPUB or a Kindle book from the NAS becomes a PDF (typeset.js); only now it is known how many pages it has. */
   async setInType(meta, file, step) {
-    const { pdf, cover } = await typeset(await openEpub(file), step);
+    const { pdf, cover } = await typeset(await openEbook(file), step);
     const doc = await openPdf(pdf);
     try {
       const { pages, aspect, pageW, pageH, coverAspect } = await readMeta(doc, meta.fileName);
@@ -1478,7 +1478,7 @@ class App {
   }
 
   /**
-   * An EPUB on the NAS is set in type before it opens: how thick it is and where its pages lie depends on it. Is this one
+   * An EPUB or a Kindle book on the NAS is set in type before it opens: how thick it is and where its pages lie depends on it. Is this one
    * still to be done? Then that begins, and it opens by itself when it is ready, if you are still standing before it.
    */
   unset(meta) {
@@ -1496,7 +1496,7 @@ class App {
       })
       .catch((err) => {
         console.error(err);
-        this.ui.toast(err.message || 'Could not open this EPUB', 5000);
+        this.ui.toast(err.message || 'Could not open this book', 5000);
       })
       .finally(() => (this.setting = null));
     return true;
@@ -1572,7 +1572,7 @@ class App {
     }
   }
 
-  /** The same for an EPUB, which has its cover as a picture of its own. */
+  /** The same for an EPUB or a Kindle book, which has its cover as a picture of its own. */
   async fetchPicture(meta) {
     const res = await fetch(nasCover(meta), { cache: 'no-store' });
     if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
