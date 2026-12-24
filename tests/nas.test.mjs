@@ -69,6 +69,12 @@ test('what is new, what has moved, what is gone', () => {
   assert.equal(metas[4].away, undefined);
 });
 
+test('another file under the same name', () => {
+  const metas = [here('a'), here('b', { away: undefined, openedAt: 5 })];
+  const d = compareNas(metas, lib([book('a', [], { print: 'x', pages: 7 }), book('b', [], { print: 'y', pages: 7 })]));
+  assert.deepEqual([d.changed.map((m) => m.id), metas[0].pages, metas[1].pages], [['here-a'], 7, undefined]);
+});
+
 test('nothing is lost while the folder can’t be trusted', () => {
   for (const l of [lib([]), lib([book('a')], { complete: false }), lib([book('a')], { shut: 1 })]) assert.equal(compareNas([here('goes')], l).lost.length, 0);
 });
@@ -122,6 +128,16 @@ test('looked into once; a broken one doesn’t stop the others', async () => {
   await b.refresh();
   assert.equal(b.library().books[0].title, 'From the cache');
 
+  await writeFile(join(root, 'bad.pdf'), pdf('Hersteld'));
+  await writeFile(join(root, 'new.pdf'), pdf('Nieuw'));
+  await rm(join(root, 'Law/one.pdf'));
+  b.library(); // (not due yet)
+  assert.equal(b.busy, null);
+  b.again();
+  b.again(); // (while it is busy: once more after that)
+  while (b.busy) await b.busy;
+  assert.deepEqual(b.library().books.map((x) => x.title).sort(), ['Hersteld', 'Nieuw']);
+
   const none = new Books({ dir: join(root, 'nowhere') });
   await none.refresh();
   assert.match(none.library().error, /not there/);
@@ -143,6 +159,9 @@ test('over HTTP: the list, a book, a part of it, and nothing outside the folder'
     }
     assert.equal(list.books.length, 1);
     assert.equal((await get(`nas/library?have=${list.version}`)).status, 204);
+    assert.equal((await get('nas/refresh')).status, 405);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/nas/library`, { method: 'POST' })).status, 405);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/nas/refresh`, { method: 'POST' })).status, 202);
     const url = `nas/file/${list.books[0].id}`;
     assert.equal(await (await get(url)).text(), content);
     const part = await get(url, { range: 'bytes=5-9' });

@@ -42,6 +42,12 @@ export async function readNas(have = '') {
   return body;
 }
 
+/** Have the folder looked through now. Resolves when that has begun. */
+export async function askNas() {
+  const res = await fetch('nas/refresh', { method: 'POST' });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+}
+
 export const nasUrl = (meta) => new URL(`nas/file/${meta.nas.id}`, location.href).href;
 /** The picture an EPUB has for its cover. */
 export const nasCover = (meta) => new URL(`nas/cover/${meta.nas.id}`, location.href).href;
@@ -114,11 +120,12 @@ export function nasNames(meta, book) {
  * somewhere else.
  *   fresh   books that aren't here yet
  *   placed  [{ meta, book }] those that lie in another folder now, or were here already from elsewhere
+ *   changed metas whose file is another one now, and that you never opened
  *   renamed, touched   metas: with another name; everything that wants saving
  *   lost    metas that are gone from the folder and that you never opened
  */
 export function compareNas(metas, lib, gone = []) {
-  const out = { fresh: [], placed: [], renamed: [], touched: [], lost: [] };
+  const out = { fresh: [], placed: [], changed: [], renamed: [], touched: [], lost: [] };
   const left = new Set(gone);
   const inFolder = new Map(lib.books.map((b) => [b.id, b]));
   const byId = new Map(metas.filter((m) => m.nas).map((m) => [m.nas.id, m]));
@@ -130,7 +137,10 @@ export function compareNas(metas, lib, gone = []) {
       if (nasNames(mine, book)) out.renamed.push(mine);
       // (another edition under the same name; one you have opened stays as you know it)
       const other = mine.away && mine.fingerprint !== book.print;
-      if (other) Object.assign(mine, shapeOf(book));
+      if (other) {
+        Object.assign(mine, shapeOf(book));
+        out.changed.push(mine);
+      }
       if (names || other) out.touched.push(mine);
       continue;
     }

@@ -90,6 +90,11 @@ De server kijkt één keer in elk boek (titel, auteur, aantal bladzijden) en ont
 duizenden boeken over een netwerk kan dat even duren; de boeken verschijnen intussen al in Folio. Nieuwe boeken komen
 vanzelf mee: de map wordt zolang Folio openstaat om de paar minuten opnieuw bekeken.
 
+**Meteen vernieuwen:** kies **+ → Refresh the NAS**, of klik op het pijltje naast *NAS* in de instellingen. Folio bekijkt de
+map dan direct opnieuw en zegt wat er nieuw, verplaatst, gewijzigd, hernoemd of verdwenen is. Boeken die eerder niet gelezen
+konden worden, krijgen een nieuwe kans. Boeken die je in Folio verwijderd hebt, komen enkel terug via *Bring back what you
+removed* in de instellingen.
+
 - **Mappen worden kasten.** Elke map op het hoogste niveau is een kast (of meer kasten naast elkaar als ze vol is), de
   mappen eronder zijn de secties op de planken. Losse bestanden komen in *Books*. Zijn er heel veel kleine mappen, zoals
   een map per auteur, dan staan ze per letter samen.
