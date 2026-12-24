@@ -8,6 +8,8 @@ import { fromFor } from './leaves.js';
 import * as store from './store.js';
 import { COVER_V, coverCut, judgeCover } from './cover.js';
 
+const AHEAD = 2; // files fetched while another is being bound
+
 function newId() {
   return 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
@@ -29,6 +31,16 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
   const byPrint = new Map(existing.filter((m) => m.fingerprint).map((m) => [m.fingerprint, m]));
   const known = new Set(byPrint.keys());
   const list = [...files];
+  // (from Zotero: while one is being bound, the next are on their way)
+  const coming = new Map();
+  const fetchAhead = (i) => {
+    for (let j = i; j <= Math.min(i + AHEAD, list.length - 1); j++) {
+      if (!list[j].fetch || coming.has(j)) continue;
+      const pdf = list[j].fetch();
+      pdf.catch(() => {}); // (said when its turn comes)
+      coming.set(j, pdf);
+    }
+  };
   for (let i = 0; i < list.length; i++) {
     const file = list[i];
     if (!/pdf/i.test(file.type) && !/\.pdf$/i.test(file.name)) {
@@ -38,8 +50,10 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
     onProgress && onProgress(i, list.length, file.name);
     let doc = null;
     try {
-      const buf = await file.arrayBuffer();
-      doc = await openPdf(buf);
+      fetchAhead(i);
+      // (a copy: a chosen file may be moved or changed)
+      const pdf = await (coming.get(i) || file.arrayBuffer().then((buf) => new Blob([buf], { type: 'application/pdf' })));
+      doc = await openPdf(pdf);
       const fp = `${(doc.fingerprints && doc.fingerprints[0]) || ''}:${file.size}`;
       if (known.has(fp)) {
         skipped.push(file.name);
@@ -82,7 +96,7 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
       if (analysis.text) meta.cut = 1; // (should you want it on the outside, it is still there to read)
       else if (look.coverMode === 'image') meta.cut = await coverCut(doc).catch(() => undefined);
       if (fromFor(meta) > 1) meta.from = fromFor(meta);
-      await store.addBook(meta, new Blob([buf], { type: 'application/pdf' }), coverBlob);
+      await store.addBook(meta, pdf, coverBlob);
       known.add(fp);
       byPrint.set(fp, meta);
       added.push(meta);
@@ -91,6 +105,7 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
       console.error('import failed', file.name, err);
       failed.push(file.name);
     } finally {
+      coming.delete(i);
       if (doc) doc.destroy();
     }
   }

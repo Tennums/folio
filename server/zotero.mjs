@@ -91,7 +91,7 @@ export class Zotero {
     this.webdav = webdav && webdav.url ? { ...webdav, url: webdav.url.replace(/\/+$/, '').replace(/\/zotero$/, '') } : null;
     this.storage = storage;
     this.calm = 0; // not before then (Zotero asked for some rest)
-    this.kept = null; // { version, data }
+    this.kept = null; // { version, items: Map(key → item), data }
   }
 
   async ask(path, headers = {}) {
@@ -164,10 +164,29 @@ export class Zotero {
       if (!body) return this.kept.data;
     }
     // (the items' version is the one kept: a change made meanwhile is found next time)
-    const items = await this.all(`${at}/items?itemType=-annotation`);
+    const { version, items } = this.kept ? await this.changed(at) : await this.everything(at);
     const collections = await this.all(`${at}/collections`);
-    this.kept = { version: items.version, data: digest(items.list, collections.list) };
+    this.kept = { version, items, data: digest([...items.values()], collections.list) };
     return this.kept.data;
+  }
+
+  async everything(at) {
+    const { version, list } = await this.all(`${at}/items?itemType=-annotation`);
+    return { version, items: new Map(list.map((d) => [d.key, d])) };
+  }
+
+  /** The items as they were, with what was changed, binned and deleted since. */
+  async changed(at) {
+    const since = this.kept.version;
+    const { version, list } = await this.all(`${at}/items?itemType=-annotation&includeTrashed=1&since=${since}`);
+    const { body: gone } = await this.json(`${at}/deleted?since=${since}`);
+    const items = new Map(this.kept.items);
+    for (const d of list) {
+      if (d.deleted) items.delete(d.key);
+      else items.set(d.key, d);
+    }
+    for (const key of gone.items || []) items.delete(key);
+    return { version, items };
   }
 
   /** One PDF → { stream, size? }. From the folder if there is one, then Zotero's storage, then WebDAV. */

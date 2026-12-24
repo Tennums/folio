@@ -104,15 +104,17 @@ export class PanelUI {
     const list = body.querySelector('.rows');
     const here = list.querySelector('.here');
     if (here) here.scrollIntoView({ block: 'center' });
+    const rowOf = new Map([...list.querySelectorAll('[data-id]')].map((b) => [b.dataset.id, b.parentElement]));
     const find = $('f-books');
     if (find) {
+      let its = null; // each book's title and author, as they are compared
       find.addEventListener('input', () => {
         const words = fold(find.value).f.split(' ').filter(Boolean);
-        const its = new Map(metas.map((m) => [m.id, fold(`${m.title} ${m.author || ''}`).f]));
+        its ||= new Map(metas.map((m) => [m.id, fold(`${m.title} ${m.author || ''}`).f]));
         let n = 0;
-        for (const b of list.querySelectorAll('[data-id]')) {
-          const hit = words.every((w) => its.get(b.dataset.id).includes(w));
-          b.parentElement.hidden = !hit;
+        for (const [id, row] of rowOf) {
+          const hit = words.every((w) => its.get(id).includes(w));
+          row.hidden = !hit;
           n += hit;
         }
         this.panel.querySelector('.find .n').textContent = words.length ? n : '';
@@ -143,7 +145,7 @@ export class PanelUI {
     });
     act('all').addEventListener('click', () => {
       // (after a search: the ones it left)
-      const seen = metas.filter((m) => !list.querySelector(`[data-id="${CSS.escape(m.id)}"]`).parentElement.hidden);
+      const seen = metas.filter((m) => !rowOf.get(m.id).hidden);
       const every = picked.size === seen.length;
       picked.clear();
       if (!every) for (const m of seen) picked.add(m.id);
