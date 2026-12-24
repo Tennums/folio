@@ -1,13 +1,14 @@
-// A folder of PDFs (a NAS, say), read only: which books are in it, what they are called and how thick they are, and the
+// A folder of PDFs and EPUBs (a NAS, say), read only: which books are in it, what they are called and how thick they are, and the
 // books themselves. Folder names stay as they are: Folio makes bookcases of them (js/nas.js).
 //
-// Looking into thousands of PDFs over a network takes minutes, so it is done once, in the background and in a thread of
+// Looking into thousands of books over a network takes minutes, so it is done once, in the background and in a thread of
 // its own (look.mjs), and what was found is kept in a file. Until a book has been looked into, it isn't in the list.
 
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { readOpf } from '../js/epub.js';
 
 const REST = 5 * 60e3; // (ms) between two walks through the folder
 const AT_ONCE = 3; // books looked into at a time
@@ -16,7 +17,7 @@ const SAVE_EVERY = 200;
 const V = 1; // of what is kept about a book
 // what a NAS and its computers leave lying about
 const JUNK = /^(?:[.@#~]|\$RECYCLE\.BIN$|System Volume Information$|__MACOSX$|lost\+found$)/i;
-const OTHERS = /\.(epub|mobi|azw3?|djvu|cbz|cbr|fb2)$/i;
+const OTHERS = /\.(mobi|azw3?|djvu|cbz|cbr|fb2)$/i;
 
 export class BooksError extends Error {
   constructor(message, status = 502) {
@@ -25,29 +26,13 @@ export class BooksError extends Error {
   }
 }
 
+const bare = (name) => name.replace(/\.[^.]*$/, '').toLowerCase().normalize();
 const idOf = (path) => createHash('sha256').update(path).digest('hex').slice(0, 16);
 
-const ENTITIES = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
-const text = (s) => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (all, hex, dec, name) => {
-  const code = hex ? parseInt(hex, 16) : dec ? parseInt(dec, 10) : 0;
-  if (code) return code <= 0x10ffff ? String.fromCodePoint(code) : '';
-  return ENTITIES[name] ?? all;
-}).replace(/\s+/g, ' ').trim();
-
-/** What Calibre wrote about a book beside it (metadata.opf): { title, author, sort: "Verne, Jules" }, as far as it is there. */
-export function readOpf(xml) {
-  const title = /<dc:title\b[^>]*>([\s\S]*?)<\/dc:title>/i.exec(xml);
-  const all = [...xml.matchAll(/<dc:creator\b([^>]*)>([\s\S]*?)<\/dc:creator>/gi)].map(([, attrs, name]) => ({
-    name: text(name),
-    role: (/\brole="([^"]*)"/i.exec(attrs) || [])[1] || 'aut',
-    sort: text((/\bfile-as="([^"]*)"/i.exec(attrs) || ['', ''])[1]),
-  }));
-  const makers = all.some((c) => c.role === 'aut') ? all.filter((c) => c.role === 'aut') : all;
-  const names = makers.map((c) => c.name).filter((n) => n && !/^(unknown|onbekend)$/i.test(n));
-  return { title: title ? text(title[1]) : '', author: names.join('; '), sort: names.length ? makers[0].sort : '' };
-}
-
-/** Every PDF under a folder: { files: [{ path, name, dir: [folders], opf? }], others: books of another kind, shut: folders that may not be read }. */
+/**
+ * Every PDF and EPUB under a folder: { files: [{ path, name, dir: [folders], opf? }], others: books of another kind, shut: folders that may
+ * not be read }. Of a book that lies there as both, only the PDF: its pages are as they were printed.
+ */
 export async function walk(root) {
   const out = { files: [], others: 0, shut: 0 };
   const into = async (dir, parts) => {
@@ -60,13 +45,15 @@ export async function walk(root) {
       return;
     }
     const opf = list.some((e) => e.isFile() && e.name === 'metadata.opf') ? join(dir, 'metadata.opf') : null;
+    const pdfs = new Set(list.filter((e) => /\.pdf$/i.test(e.name)).map((e) => bare(e.name)));
     for (const e of list) {
       if (JUNK.test(e.name)) continue;
       const path = join(dir, e.name);
       // (links are not followed: they may lead out of the folder, or round in a circle)
       if (e.isDirectory()) await into(path, [...parts, e.name]);
       else if (!e.isFile()) continue;
-      else if (/\.pdf$/i.test(e.name)) out.files.push({ path, name: e.name, dir: opf && parts.length ? parts.slice(0, -1) : parts, opf });
+      else if (/\.epub$/i.test(e.name) && pdfs.has(bare(e.name))) continue;
+      else if (/\.(pdf|epub)$/i.test(e.name)) out.files.push({ path, name: e.name, dir: opf && parts.length ? parts.slice(0, -1) : parts, opf });
       else if (OTHERS.test(e.name)) out.others++;
     }
   };
@@ -143,7 +130,7 @@ export class Books {
     this.publish();
     fresh.sort((a, b) => a.path.localeCompare(b.path));
     if (!fresh.length) return;
-    console.log(`Books: ${files.length} PDFs, ${fresh.length} to look into`);
+    console.log(`Books: ${files.length} PDFs and EPUBs, ${fresh.length} to look into`);
     this.todo = fresh.length;
     let done = 0;
     await lookInto(fresh.map((b) => join(this.dir, b.path)), async (i, res) => {
@@ -169,11 +156,11 @@ export class Books {
     for (const b of this.known.values()) {
       if (b.bad) this.counts.unread++;
       if (!b.about) continue;
-      const { title, author, pages, aspect, pageW, pageH, print } = b.about;
+      const { title, author, sort, epub, pages, aspect, pageW, pageH, print } = b.about;
       const c = b.calibre || {};
       const id = idOf(b.path);
       this.byId.set(id, b);
-      list.push({ id, file: b.name, dir: b.dir, title: c.title || title, author: c.author || author, ...(c.sort && { sort: c.sort }), pages, aspect, pageW, pageH, size: b.size, print: `${print}:${b.size}` });
+      list.push({ id, file: b.name, dir: b.dir, title: c.title || title, author: c.author || author, ...((c.sort || sort) && { sort: c.sort || sort }), ...(epub && { epub }), pages, aspect, pageW, pageH, size: b.size, print: `${print}:${b.size}` });
     }
     this.list = list;
     this.stamp++;
@@ -183,7 +170,7 @@ export class Books {
   file(id) {
     const b = this.byId.get(id);
     if (!b) throw new BooksError('No such book', 404);
-    return { path: join(this.dir, b.path), size: b.size };
+    return { path: join(this.dir, b.path), size: b.size, epub: !!b.about.epub };
   }
 
   async recall() {
@@ -211,7 +198,7 @@ export class Books {
 }
 
 /**
- * Look into PDFs, a few at a time, in a thread of its own; `found(i, result)`. One that takes too long is given up, and so is
+ * Look into books, a few at a time, in a thread of its own; `found(i, result)`. One that takes too long is given up, and so is
  * the thread: a broken file can keep it busy for ever.
  */
 export async function lookInto(paths, found) {

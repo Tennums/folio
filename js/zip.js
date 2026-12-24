@@ -77,6 +77,16 @@ export async function zip(files, step = () => {}) {
 
 /** What is in an archive: Map(name → Blob), slices of it. (Repacked by another program, its files may be squeezed: undone.) */
 export async function unzip(file) {
+  const out = new Map();
+  for (const [name, { get }] of await openZip(file)) {
+    const blob = await get();
+    if (blob) out.set(name, blob);
+  }
+  return out;
+}
+
+/** Only the list: Map(name → { size, crc, get() → Blob, or null if it was squeezed in an unknown way }). */
+export async function openZip(file) {
   const view = async (a, b) => new DataView(await file.slice(Math.max(0, a), b).arrayBuffer());
   const tail = await view(file.size - 66000, file.size);
   let e = tail.byteLength - 22;
@@ -95,6 +105,7 @@ export async function unzip(file) {
   const dec = new TextDecoder();
   for (let p = 0; p + 46 <= d.byteLength && d.getUint32(p, true) === 0x02014b50; ) {
     const how = d.getUint16(p + 10, true);
+    const crc = d.getUint32(p + 16, true);
     let len = d.getUint32(p + 20, true);
     let full = d.getUint32(p + 24, true);
     const n = d.getUint16(p + 28, true);
@@ -111,12 +122,14 @@ export async function unzip(file) {
     }
     p += 46 + n + x + d.getUint16(p + 32, true);
     if (name.endsWith('/')) continue;
-    const h = await view(from, from + 30);
-    const start = from + 30 + h.getUint16(26, true) + h.getUint16(28, true);
-    let blob = file.slice(start, start + len);
-    if (how === 8) blob = await new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
-    else if (how) continue;
-    out.set(name, blob);
+    const get = async () => {
+      if (how && how !== 8) return null;
+      const h = await view(from, from + 30);
+      const start = from + 30 + h.getUint16(26, true) + h.getUint16(28, true);
+      const blob = file.slice(start, start + len);
+      return how ? new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob() : blob;
+    };
+    out.set(name, { size: full, crc, get });
   }
   return out;
 }

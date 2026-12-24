@@ -1,12 +1,13 @@
-// Import PDFs into the library and export them back out with annotations flattened in.
+// Import PDFs and EPUBs into the library and export them back out with annotations flattened in.
 
+import { EPUB_V, isEpub, openEpub, typeset } from './typeset.js';
 import { openPdf, readMeta, readOutline, renderPageToCanvas, canvasToBlob } from './pdfdoc.js';
 import { chooseLook } from './textures.js';
 import { bookDims } from './book3d.js';
 import { strokePolygons, strokeLook } from './ink.js';
 import { fromFor } from './leaves.js';
 import * as store from './store.js';
-import { COVER_V, coverCut, judgeCover } from './cover.js';
+import { analyseCover, COVER_V, coverCut, judgeCover } from './cover.js';
 
 const AHEAD = 2; // files fetched while another is being bound
 
@@ -43,7 +44,7 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
   };
   for (let i = 0; i < list.length; i++) {
     const file = list[i];
-    if (!/pdf/i.test(file.type) && !/\.pdf$/i.test(file.name)) {
+    if (!isBook(file)) {
       skipped.push(file.name);
       continue;
     }
@@ -52,13 +53,19 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
     try {
       fetchAhead(i);
       // (a copy: a chosen file may be moved or changed)
-      const pdf = await (coming.get(i) || file.arrayBuffer().then((buf) => new Blob([buf], { type: 'application/pdf' })));
-      doc = await openPdf(pdf);
-      const fp = `${(doc.fingerprints && doc.fingerprints[0]) || ''}:${file.size}`;
+      let pdf = await (coming.get(i) || file.arrayBuffer().then((buf) => new Blob([buf], { type: 'application/pdf' })));
+      const epub = isEpub(file) ? await openEpub(pdf) : null;
+      if (!epub) doc = await openPdf(pdf);
+      const fp = `${epub ? epub.print : (doc.fingerprints && doc.fingerprints[0]) || ''}:${file.size}`;
       if (known.has(fp)) {
         skipped.push(file.name);
         if (byPrint.has(fp)) already.push({ meta: byPrint.get(fp), file });
         continue;
+      }
+      let ownCover = false;
+      if (epub) {
+        ({ pdf, cover: ownCover } = await typeset(epub, (k) => onProgress && onProgress(i + k - 0.5, list.length, file.name)));
+        doc = await openPdf(pdf);
       }
       const m = await readMeta(doc, file.name);
       const names = { title: m.title, author: m.author };
@@ -66,7 +73,7 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
       const outline = await readOutline(doc);
       const coverW = 1024;
       const cover = await renderPageToCanvas(doc, 1, coverW, Math.round(coverW / m.coverAspect));
-      const analysis = await judgeCover(cover, doc);
+      const analysis = ownCover ? knownCover(cover) : await judgeCover(cover, doc);
       const coverBlob = await canvasToBlob(cover, 'image/jpeg', 0.86);
       cover.width = cover.height = 1;
       const id = newId();
@@ -78,7 +85,7 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
         aspect: m.aspect,
         pageW: m.pageW,
         pageH: m.pageH,
-        size: file.size,
+        size: pdf.size,
         fileName: file.name,
         addedAt: Date.now() + i,
         openedAt: 0,
@@ -87,13 +94,15 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
         outline: outline.slice(0, 400),
         fingerprint: fp,
         look,
+        ...(epub && { epub: EPUB_V }),
         coverV: COVER_V,
         shelf,
         shelfName,
         section: (shelf && sectionFor && sectionFor(file)) || null,
         ...(order != null ? { order: order + i } : {}),
       };
-      if (analysis.text) meta.cut = 1; // (should you want it on the outside, it is still there to read)
+      if (ownCover) meta.cut = 2; // (then its first page)
+      else if (analysis.text) meta.cut = 1; // (should you want it on the outside, it is still there to read)
       else if (look.coverMode === 'image') meta.cut = await coverCut(doc).catch(() => undefined);
       if (fromFor(meta) > 1) meta.from = fromFor(meta);
       await store.addBook(meta, pdf, coverBlob);
@@ -103,7 +112,7 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
       onAdded && onAdded(meta);
     } catch (err) {
       console.error('import failed', file.name, err);
-      failed.push(file.name);
+      failed.push(/copy-protected/.test(err.message) ? `${file.name} (copy-protected)` : file.name);
     } finally {
       coming.delete(i);
       if (doc) doc.destroy();
@@ -111,6 +120,12 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
   }
   return { added, skipped, failed, known: already };
 }
+
+/** A file that can be a book here. */
+export const isBook = (f) => /pdf/i.test(f.type) || /\.pdf$/i.test(f.name) || isEpub(f);
+
+/** What judgeCover says, where the book itself says that its first page is the cover. */
+export const knownCover = (canvas) => ({ ...analyseCover(canvas), designed: true, filled: true, text: false });
 
 // ------------------------------------------------------------------ folders
 const HIDDEN = (seg) => seg.startsWith('.') || seg === '__MACOSX';
@@ -123,10 +138,9 @@ const HIDDEN = (seg) => seg.startsWith('.') || seg === '__MACOSX';
  */
 export function folderShelves(files, pathOf = (f) => f.webkitRelativePath || f.name) {
   const out = new Map();
-  const isPdf = (f) => /pdf/i.test(f.type) || /\.pdf$/i.test(f.name);
   const list = [...files]
     .map((f) => ({ f, parts: pathOf(f).split('/').filter(Boolean) }))
-    .filter(({ f, parts }) => isPdf(f) && !parts.some(HIDDEN))
+    .filter(({ f, parts }) => isBook(f) && !parts.some(HIDDEN))
     .sort((a, b) => collator.compare(a.parts.join('/'), b.parts.join('/')));
   for (const { f, parts } of list) {
     const name = parts.length > 1 ? parts[0] : '';
@@ -255,6 +269,6 @@ export async function exportAnnotated(meta) {
     }
   }
   const out = await pdf.save();
-  const base = (meta.fileName || meta.title || 'book').replace(/\.pdf$/i, '');
+  const base = (meta.fileName || meta.title || 'book').replace(/\.(pdf|epub)$/i, '');
   return { blob: new Blob([out], { type: 'application/pdf' }), name: `${base} (annotated).pdf`, count };
 }

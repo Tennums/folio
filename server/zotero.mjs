@@ -1,4 +1,4 @@
-// Zotero, read only: which PDFs are in the library, what Zotero knows about them, and the PDFs themselves.
+// Zotero, read only: which PDFs and EPUBs are in the library, what Zotero knows about them, and the PDFs themselves.
 // The API key stays here; the browser never sees it.
 
 import { createReadStream } from 'node:fs';
@@ -64,12 +64,14 @@ export function sourceOf(d) {
   return Object.fromEntries(Object.entries(about).filter(([, v]) => v));
 }
 
-const isPdf = (d) => d.itemType === 'attachment' && (d.contentType === 'application/pdf' || /\.pdf$/i.test(d.filename || ''));
+const BOOK = /\.(pdf|epub)$/i;
+const isEpub = (d) => d.contentType === 'application/epub+zip' || /\.epub$/i.test(d.filename || '');
+const isBook = (d) => d.itemType === 'attachment' && (d.contentType === 'application/pdf' || BOOK.test(d.filename || '') || isEpub(d));
 
 /** All items and collections, as Zotero gives them → what Folio needs. */
 export function digest(items, collections) {
   const byKey = new Map(items.map((d) => [d.key, d]));
-  const pdfs = items.filter(isPdf).sort((a, b) => String(a.dateAdded).localeCompare(String(b.dateAdded)) || a.key.localeCompare(b.key));
+  const pdfs = items.filter(isBook).sort((a, b) => String(a.dateAdded).localeCompare(String(b.dateAdded)) || a.key.localeCompare(b.key));
   const books = [];
   const withOne = new Set(); // items whose first PDF has been seen
   let linked = 0;
@@ -82,11 +84,11 @@ export function digest(items, collections) {
     const item = a.parentItem ? byKey.get(a.parentItem) : null;
     if (a.parentItem && !item) continue; // (its item is in the bin)
     let title = item ? titleOf(item) : '';
-    if (title && withOne.has(item.key)) title += ` (${plain(a.title).replace(/\.pdf$/i, '') || 'PDF'})`; // a second PDF: an appendix, say
+    if (title && withOne.has(item.key)) title += ` (${plain(a.title).replace(BOOK, '') || (isEpub(a) ? 'EPUB' : 'PDF')})`; // a second file: an appendix, say
     if (item) withOne.add(item.key);
     books.push({
       key: a.key,
-      file: a.filename || `${a.key}.pdf`,
+      file: a.filename || `${a.key}.${isEpub(a) ? 'epub' : 'pdf'}`,
       title: title || null, // null: Zotero doesn't know, Folio reads the PDF itself
       people: item ? peopleOf(item) : [],
       about: item ? sourceOf(item) : null,
@@ -219,7 +221,7 @@ export class Zotero {
   async fromFolder({ key }) {
     if (!this.storage) return null;
     const dir = join(this.storage, key); // (named after its key, which is letters and digits only)
-    const name = (await readdir(dir).catch(() => [])).find((n) => /\.pdf$/i.test(n) && !n.startsWith('.'));
+    const name = (await readdir(dir).catch(() => [])).find((n) => BOOK.test(n) && !n.startsWith('.'));
     if (!name) return null;
     const s = await stat(join(dir, name));
     return s.isFile() ? { stream: createReadStream(join(dir, name)), size: s.size } : null;
@@ -248,7 +250,7 @@ export class Zotero {
       throw new ZoteroError(`WebDAV: HTTP ${res.status}`);
     }
     const parts = await unzip(await res.blob());
-    const pdf = [...parts].find(([name]) => /\.pdf$/i.test(name)) || [...parts][0];
+    const pdf = [...parts].find(([name]) => BOOK.test(name)) || [...parts][0];
     return pdf ? { stream: Readable.fromWeb(pdf[1].stream()), size: pdf[1].size } : null;
   }
 }

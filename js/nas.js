@@ -1,8 +1,9 @@
 // Books from a folder beside this Folio, a NAS for instance (server/books.mjs). There may be thousands, so only what they
-// are called and how thick they are comes along; a PDF is fetched when you open it, and stays from then on. Each folder is
-// a bookcase of its own, what lies under it its sections. Nothing is ever written back.
+// are called and how thick they are comes along; a PDF is fetched when you open it, and stays from then on (an EPUB is set in
+// type then, typeset.js). Each folder is a bookcase of its own, what lies under it its sections. Nothing is ever written back.
 //
-// On a book: nas { id (in the folder), title, author (as the folder last had them) }, away: true while its PDF is not here
+// On a book: nas { id (in the folder), title, author (as the folder last had them) }, away: true while its PDF is not here; epub: it is one (while it is away its
+// number of pages is a guess)
 
 const KEPT = 'folio.nas';
 const LOOSE = 'Books'; // what lies in no folder
@@ -42,8 +43,10 @@ export async function readNas(have = '') {
 }
 
 export const nasUrl = (meta) => new URL(`nas/file/${meta.nas.id}`, location.href).href;
+/** The picture an EPUB has for its cover. */
+export const nasCover = (meta) => new URL(`nas/cover/${meta.nas.id}`, location.href).href;
 
-/** Its PDF, whole. `step` (0 … 1) as it comes in. */
+/** Its file, whole. `step` (0 … 1) as it comes in. */
 export async function fetchFromNas(meta, step = () => {}) {
   const res = await fetch(nasUrl(meta), { cache: 'no-store' }).catch(() => {
     throw new Error('This book is on the NAS, which can’t be reached now');
@@ -61,7 +64,7 @@ export async function fetchFromNas(meta, step = () => {}) {
     if (all) step(Math.min(1, got / all));
   }
   if (all && got < all) throw new Error('The connection to the NAS broke off');
-  return new Blob(parts, { type: 'application/pdf' });
+  return new Blob(parts, { type: meta.epub ? 'application/epub+zip' : 'application/pdf' });
 }
 
 // ------------------------------------------------------------------ where they stand
@@ -151,4 +154,4 @@ export function compareNas(metas, lib, gone = []) {
   return out;
 }
 
-export const shapeOf = (b) => ({ pages: b.pages, aspect: b.aspect, pageW: b.pageW, pageH: b.pageH, size: b.size, fingerprint: b.print, fileName: b.file });
+export const shapeOf = (b) => ({ pages: b.pages, aspect: b.aspect, pageW: b.pageW, pageH: b.pageH, size: b.size, fingerprint: b.print, fileName: b.file, epub: b.epub ? 1 : undefined });

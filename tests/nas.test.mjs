@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { compareNas, nasNames, placeNas } from '../js/nas.js';
-import { Books, readOpf, walk } from '../server/books.mjs';
+import { readOpf } from '../js/epub.js';
+import { Books, walk } from '../server/books.mjs';
 
 // (in the browser the page's import map says where three.js is)
 registerHooks({ resolve: (name, context, next) => next(name === 'three' ? new URL('../vendor/three/three.module.min.js', import.meta.url).href : name, context) });
@@ -98,10 +99,10 @@ test('what Calibre wrote', () => {
 });
 
 test('through the folder: what a NAS leaves lying about is passed over', async () => {
-  const root = await folder({ 'Law/a.PDF': '', 'Law/@eaDir/a.pdf/thumb.pdf': '', '#recycle/b.pdf': '', '.hidden/c.pdf': '', '._a.pdf': '', 'd.epub': '', 'notes.txt': '', 'Verne/Reis (12)/r.pdf': '', 'Verne/Reis (12)/metadata.opf': '' });
+  const root = await folder({ 'Law/a.PDF': '', 'Law/@eaDir/a.pdf/thumb.pdf': '', '#recycle/b.pdf': '', '.hidden/c.pdf': '', '._a.pdf': '', 'd.epub': '', 'e.mobi': '', 'e.pdf': '', 'e.epub': '', 'notes.txt': '', 'Verne/Reis (12)/r.pdf': '', 'Verne/Reis (12)/metadata.opf': '' });
   await symlink(root, join(root, 'round'));
   const w = await walk(root);
-  assert.deepEqual(w.files.map((f) => [f.name, f.dir]).sort(), [['a.PDF', ['Law']], ['r.pdf', ['Verne']]]);
+  assert.deepEqual(w.files.map((f) => [f.name, f.dir]).sort(), [['a.PDF', ['Law']], ['d.epub', []], ['e.pdf', []], ['r.pdf', ['Verne']]]);
   assert.equal(w.others, 1);
 });
 
