@@ -12,7 +12,7 @@ import { GATES } from './roomlight.js';
 import { PAGE_EDGE } from './bookmats.js';
 import { seedOf } from './years.js';
 import { coverPicture, printedTexture } from './textures.js';
-import { coverArt, spineArt } from './stamping.js';
+import { backArt, coverArt, spineArt } from './stamping.js';
 import { makeLabel, makePlank, labelText, PLANK_T } from './shelfdeco.js';
 import { fromOf, leavesOf } from './leaves.js';
 import { flagsOf, shelfFlagMesh, flagScreenBox, pickBox } from './markers.js';
@@ -76,6 +76,7 @@ export class Shelf {
     this.rowSpacing = ROW_SPACING;
     this.dark = false;
     this.lift = null;
+    this.turned = null; // the entry in front that shows its back
     this.spines = false; // all books show their spines, also the one in front (hall.js: as they stand in the bookcase)
   }
 
@@ -240,7 +241,8 @@ export class Shelf {
     for (const k of ['cover', 'back', 'cloth', 'endpaper', 'spine', 'headband', 'edge']) e.mats[k].dispose(); // (the headband's texture is shared, cached by colour)
     e.tex.spine.dispose();
     if (e.coverTex) e.coverTex.dispose();
-    e.coverTex = null;
+    if (e.backTex) e.backTex.dispose();
+    e.coverTex = e.backTex = null;
     e.coverState = 'none';
     e.model = e.mats = e.tex = null;
   }
@@ -493,7 +495,38 @@ export class Shelf {
     } else typeset();
   }
 
+  /** What the back says is stamped when you turn the book round. */
+  ensureBack(e) {
+    if (e.backTex || !e.mats || !e.meta.blurb) return;
+    e.backTex = backArt(e.meta, e.look, e.d.Wc, e.d.Hc, this.app.maxAniso);
+    setBindingArt(e.mats.back, e.backTex);
+    e.mats.back.color.set(0xffffff);
+  }
+
+  releaseBack(e) {
+    if (!e.backTex) return;
+    e.backTex.dispose();
+    e.backTex = null;
+    if (!e.mats) return;
+    setBindingArt(e.mats.back, null);
+    e.mats.back.color.set(e.look.cloth);
+  }
+
+  /** Turn the book in front round, to its back or to its front again. */
+  turnOver() {
+    const e = this.entries[this.selected];
+    this.turned = this.turned || !e || !e.meta.blurb ? null : e;
+    this.app.invalidate();
+  }
+
+  /** The book in front, once it stands still (either way round), or null. */
+  get atRest() {
+    const e = this.entries[this.selected];
+    return e && e.model && !this.lift && !this.spines && Math.abs(this.rowPos - this.r) < 0.004 && Math.abs(this.p - this.selected) < 0.02 && Math.abs(e.yaw - (this.turned === e ? Math.PI : 0)) < 0.04 ? e : null;
+  }
+
   releaseCover(e) {
+    this.releaseBack(e);
     if (e.coverTex) e.coverTex.dispose();
     e.coverTex = null;
     if (e.mats) {
@@ -535,6 +568,7 @@ export class Shelf {
 
   select(i, { instant = false } = {}) {
     if (!this.entries.length) return;
+    this.turned = null;
     i = clamp(Math.round(i), 0, this.entries.length - 1);
     this.pTarget = i;
     this.gliding = true;
@@ -761,6 +795,7 @@ export class Shelf {
   // ------------------------------------------------------------------ frame
   update(dt, force = false) {
     let moving = force;
+    if (this.turned && this.entries[this.selected] !== this.turned) this.turned = null; // (you went on to another)
     // the bookcase eases to its shelf
     if (!this.rowDragging) {
       const before = this.rowPos;
@@ -906,6 +941,7 @@ export class Shelf {
       const sel = clamp(Math.round(pc), 0, n - 1);
       if (sel !== row.selected) {
         row.selected = sel;
+        this.turned = null;
         this.onSelect && this.onSelect(row.entries[sel], sel);
       }
     }
@@ -917,7 +953,8 @@ export class Shelf {
     for (let i = 0; i < n; i++) {
       const e = row.entries[i];
       const f = faceAllowed ? smoothstep(0, 1, clamp(1 - Math.abs(i - pc), 0, 1)) : 0;
-      const target = (Math.PI / 2) * (1 - f);
+      const target = (Math.PI / 2) * (this.turned === e ? 1 + f : 1 - f);
+      if (this.turned === e) this.ensureBack(e);
       const prev = e.yaw;
       e.yaw = dt > 0 ? smoothDamp(e.yaw, target, e.yawV, smoothT, dt) : target;
       if (Math.abs(e.yaw - prev) > 1e-5) moving = true;
@@ -938,7 +975,7 @@ export class Shelf {
       if (startsSection.has(i)) x += SECTION_GAP;
       const c = Math.cos(e.yaw);
       const s = Math.sin(e.yaw);
-      const face = c; // 1 when face-out
+      const face = Math.abs(c); // 1 when face-out
       const w = (Math.abs(c) * e.d.closedW + Math.abs(s) * e.d.T) * S + SPINE_GAP + (FACE_GAP - SPINE_GAP) * face;
       centers[i] = x + w / 2;
       x += w;
@@ -955,7 +992,7 @@ export class Shelf {
       e.row = ri;
       let xi = centers[i] - cx;
       if (gap > 0 && i !== sel) xi += i < sel ? -gap : gap;
-      const face = Math.cos(e.yaw);
+      const face = Math.abs(Math.cos(e.yaw));
       // the front-most face of every book sits on the shelf line (spines, or the cover when face-out);
       // the slot pivots at the book's centre, so step back by the rotated half-depth
       const halfDepth = (Math.abs(Math.sin(e.yaw)) * e.d.closedW + Math.abs(face) * e.d.T) * 0.5 * S;

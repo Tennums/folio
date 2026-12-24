@@ -12,7 +12,7 @@ export const TEXT_H = LINES * PAGE.size * PAGE.lead;
 /** How wide the pages of a book are whose cover has this shape (width against height; 0: it has none). */
 export const pageWidth = (cover) => (cover ? Math.round(PAGE.h * Math.min(0.8, Math.max(0.58, cover))) : PAGE.w);
 
-const ENTITIES = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&', nbsp: '\u00a0' };
+const ENTITIES = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&', nbsp: '\u00a0', hellip: '…', ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', laquo: '«', raquo: '»', eacute: 'é', egrave: 'è', ecirc: 'ê', euml: 'ë', iuml: 'ï', ouml: 'ö', uuml: 'ü', aacute: 'á', agrave: 'à', oacute: 'ó', ccedil: 'ç' };
 export const plainText = (s) =>
   s
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
@@ -35,7 +35,40 @@ function tags(xml) {
   return out;
 }
 
-/** What Calibre or an EPUB says about a book in its OPF: { title, author, sort: "Verne, Jules" }, as far as it is there. */
+/** What a book is about, often written as a web page: its words only, a line for every paragraph. */
+export function blurbOf(html) {
+  const lines = html
+    .replace(/<!--[\s\S]*?-->|<(style|script)\b[\s\S]*?<\/\1>/gi, '')
+    .replace(/\s+/g, ' ')
+    .replace(/<br\b[^>]*>|<\/?(?:p|div|li|ul|ol|h[1-6]|blockquote|tr|table)\b[^>]*>/gi, '\n')
+    .replace(/<\/?[a-z][^>]*>/gi, '')
+    .split('\n')
+    .map(plainText)
+    .filter(Boolean);
+  const text = lines.join('\n');
+  return text.length > 6000 ? `${text.slice(0, 6000).replace(/\s+\S*$/, '')} …` : text;
+}
+
+/** The series a book belongs to: { name, index }, as Calibre writes it, or as an EPUB 3 does. */
+function seriesOf(xml) {
+  const metas = tags(xml).filter((t) => t.name === 'meta');
+  const said = (name) => (metas.find((t) => t.attrs.name === name) || { attrs: {} }).attrs.content;
+  let name = said('calibre:series');
+  let index = said('calibre:series_index');
+  if (!name) {
+    const inside = (t) => plainText(xml.slice(t.end, Math.max(t.end, xml.indexOf('<', t.end))));
+    const about = (t, property) => metas.find((o) => o.attrs.refines === `#${t.attrs.id}` && o.attrs.property === property);
+    const set = metas.find((t) => t.attrs.property === 'belongs-to-collection' && (!about(t, 'collection-type') || inside(about(t, 'collection-type')) === 'series'));
+    if (!set) return null;
+    name = inside(set);
+    index = about(set, 'group-position') && inside(about(set, 'group-position'));
+  }
+  if (!name) return null;
+  const n = parseFloat(index);
+  return { name, index: Number.isFinite(n) ? n : null };
+}
+
+/** What Calibre or an EPUB says about a book in its OPF: { title, author, sort: "Verne, Jules", series, blurb }, as far as it is there. */
 export function readOpf(xml) {
   const title = /<dc:title\b[^>]*>([\s\S]*?)<\/dc:title>/i.exec(xml);
   const all = [...xml.matchAll(/<dc:creator\b([^>]*)>([\s\S]*?)<\/dc:creator>/gi)].map(([, attrs, name]) => ({
@@ -45,7 +78,11 @@ export function readOpf(xml) {
   }));
   const makers = all.some((c) => c.role === 'aut') ? all.filter((c) => c.role === 'aut') : all;
   const names = makers.map((c) => c.name).filter((n) => n && !/^(unknown|onbekend)$/i.test(n));
-  return { title: title ? plainText(title[1]) : '', author: names.join('; '), sort: names.length ? makers[0].sort : '' };
+  const about = /<dc:description\b[^>]*>([\s\S]*?)<\/dc:description>/i.exec(xml);
+  // (the web page is written out as text there: &lt;p&gt; …)
+  const blurb = about ? blurbOf(/<!\[CDATA\[|</.test(about[1]) ? about[1].replace(/<!\[CDATA\[|\]\]>/g, '') : plainText(about[1])) : '';
+  const series = seriesOf(xml);
+  return { title: title ? plainText(title[1]) : '', author: names.join('; '), sort: names.length ? makers[0].sort : '', ...(series && { series }), ...(blurb && { blurb }) };
 }
 
 /** Text as it was written: by its first bytes, what it says of itself, or else UTF-8. */

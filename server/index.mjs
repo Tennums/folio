@@ -8,6 +8,7 @@
 //   GET /nas/library         its PDFs, EPUBs and Kindle books, with their folders, titles, authors and sizes; ?have=<version>: 204 if that is still so
 //   POST /nas/refresh        look through the folder now, not when it is due again
 //   GET /nas/file/<id>       one of them, or a part of it (Range)
+//   GET /nas/about/<id>      what it is about, as Calibre or the book itself says
 //   GET /nas/cover/<id>      the picture on the cover of an EPUB or a Kindle book
 //
 // No sign-in of its own: whoever reaches this can read the library. Keep it behind a proxy that asks who is there.
@@ -79,6 +80,8 @@ async function fromBooks(path, query, req, res) {
     res.writeHead(204, { 'Cache-Control': 'no-store' });
     return res.end();
   }
+  const said = /^about\/([0-9a-f]{16})$/.exec(path);
+  if (said) return json(res, 200, books.about(said[1]));
   const id = /^(?:file|cover)\/([0-9a-f]{16})$/.exec(path);
   if (!id) return json(res, 404, { error: 'Not found' });
   const { path: file, epub } = books.file(id[1]);

@@ -7,6 +7,8 @@
 //          'shelves' your own shelves, stacked as a bookcase (one shelf per book)
 //   order  'added' · 'recent' · 'title' · 'author' · 'colour' · 'size' · 'progress' · 'marked' · 'manual'
 //
+// In the first, third and fourth of these orders the books of a series stay together, in its own order.
+//
 // The first four give one row with sections (labels on the shelf's edge); 'shelves' gives a bookcase, a row
 // per shelf, each shelf in its own sections if its books carry one (an added folder's subfolders). The order
 // applies inside each section or shelf. Your shelves themselves are kept here too
@@ -133,10 +135,31 @@ function compare(order, marks) {
   }
 }
 
+/**
+ * The books of a series next to each other and in its order (also where all else is turned round), at the place of the one
+ * that comes first. Only where the order leaves room for it: not in one of colour, size, or your own.
+ */
+function together(list, order) {
+  const key = (m) => (m.series ? `${m.series.name.toLowerCase()}|${order === 'author' ? authorKey(m) : ''}` : null);
+  const sets = new Map();
+  for (const m of list) if (m.series) sets.set(key(m), [...(sets.get(key(m)) || []), m]);
+  const at = (m) => m.series.index ?? Infinity;
+  return list.flatMap((m) => {
+    if (!m.series) return [m];
+    const set = sets.get(key(m)) || [];
+    sets.delete(key(m));
+    return set.sort((a, b) => (at(a) === at(b) ? collator.compare(titleKey(a.title), titleKey(b.title)) : at(a) - at(b)));
+  });
+}
+
 export function sortBooks(list, order, reverse = false, marks = new Map()) {
   const out = [...list].sort(compare(order, marks));
-  return reverse ? out.reverse() : out;
+  if (reverse) out.reverse();
+  return ['added', 'title', 'author'].includes(order) ? together(out, order) : out;
 }
+
+/** "Harry Potter, 1", or nothing. */
+export const seriesLine = (m) => (m.series ? m.series.name + (m.series.index == null ? '' : `, ${m.series.index}`) : '');
 
 // ------------------------------------------------------------------ your shelves
 const SHELVES_KEY = 'folio.shelves';

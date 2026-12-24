@@ -1,7 +1,7 @@
 // The panel: every book, one book, one of your shelves, the settings. What a book is made of is shown as swatches of the
 // real thing and as this very book's covers and spines.
 import { ICON, nameIt } from './icons.js';
-import { sectionsOf } from './arrange.js';
+import { sectionsOf, seriesLine } from './arrange.js';
 import { fromOf, pageOf, readTo } from './leaves.js';
 import { BINDINGS, bindingKind, defaultBinding, setDefaultBinding } from './binding.js';
 import { GSM_RANGE, PAPER_ORDER, PAPER_TYPES, fullSettings } from './paper.js';
@@ -112,7 +112,7 @@ export class PanelUI {
       let its = null; // each book's title and author, as they are compared
       find.addEventListener('input', () => {
         const words = fold(find.value).f.split(' ').filter(Boolean);
-        its ||= new Map(metas.map((m) => [m.id, fold(`${m.title} ${m.author || ''}`).f]));
+        its ||= new Map(metas.map((m) => [m.id, fold(`${m.title} ${m.author || ''} ${m.series ? m.series.name : ''}`).f]));
         let n = 0;
         for (const [id, row] of rowOf) {
           const hit = words.every((w) => its.get(id).includes(w));
@@ -379,10 +379,11 @@ export class PanelUI {
     const body = this.openPanel(
       'details',
       '',
-      `<div class="this-book"><div id="d-cover"></div><div><h1>${esc(meta.title)}</h1>${meta.author ? `<p>${esc(meta.author)}</p>` : ''}${appeared(meta) ? `<p class="quiet">${esc(appeared(meta))}</p>` : ''}${zoteroLink(meta) ? `<p class="quiet"><a href="${esc(zoteroLink(meta))}">Open in Zotero</a></p>` : ''}</div></div>
+      `<div class="this-book"><div id="d-cover"></div><div><h1>${esc(meta.title)}</h1>${meta.author ? `<p>${esc(meta.author)}</p>` : ''}${meta.series ? `<p class="quiet">${esc(seriesLine(meta))}</p>` : ''}${appeared(meta) ? `<p class="quiet">${esc(appeared(meta))}</p>` : ''}${zoteroLink(meta) ? `<p class="quiet"><a href="${esc(zoteroLink(meta))}">Open in Zotero</a></p>` : ''}</div></div>
        <div class="goon">${reading ? '' : `<button type="button" class="btn main" data-act="open" aria-label="${go}" title="${go}">${ICON.open}${spread ? nums.name(page) : ''}</button>`}<div class="meter"><i style="width:${read({ ...meta, spread })}%"></i></div><span class="quiet">${reading ? `${nums.name(page)} / ` : ''}${reading ? nums.name(meta.pages) : meta.pages}</span></div>
        <div class="seg" role="tablist" style="margin-top:22px"${reading ? ' hidden' : ''}><button type="button" role="tab" data-tab="reading" aria-label="Contents and marks" title="Contents and marks">${ICON.index}</button><button type="button" role="tab" data-tab="book" aria-label="The book itself" title="The book itself">${ICON.book}</button></div>
        <div data-pane="reading">
+         <section id="d-blurb"${meta.blurb && !reading ? '' : ' hidden'}></section>
          <section id="d-flags"${flags.length ? '' : ' hidden'}><div class="chips">${flags.map((f) => `<button type="button" class="strip" data-page="${f.page}" aria-label="Bookmark, page ${esc(f.label)}">${esc(f.name || f.label)}</button>`).join('')}</div></section>
          <section id="d-marks" hidden></section>
          ${outline.length ? `<section><ul class="rows">${outline.map((o, i) => `<li><button type="button" class="d${Math.min(3, o.depth)}${i === here ? ' here' : ''}" data-page="${o.page || ''}"><span>${esc(o.title)}</span><span class="n">${o.page ? esc(nums.name(o.page)) : ''}</span></button></li>`).join('')}</ul></section>` : ''}
@@ -404,6 +405,22 @@ export class PanelUI {
     );
     $('panel-name').textContent = meta.title;
     const q = (sel) => body.querySelector(sel);
+    const tell = () => {
+      const box = q('#d-blurb');
+      box.innerHTML = `<div>${(meta.blurb || '').split('\n').map((l) => `<p>${esc(l)}</p>`).join('')}</div>`;
+      box.hidden = !meta.blurb;
+      if ((meta.blurb || '').length < 700) return;
+      // (a long one leaves the contents in sight)
+      box.classList.add('short');
+      const more = document.createElement('button');
+      Object.assign(more, { type: 'button', className: 'btn', textContent: 'Read on' });
+      more.onclick = () => (box.classList.remove('short'), more.remove());
+      box.append(more);
+    };
+    if (!reading) {
+      tell();
+      app.readBack(meta).then((fresh) => fresh && this.detailsOf === meta.id && this.panelMode === 'details' && body.contains(cover) && tell());
+    }
     const still = () => this.panelMode === 'details' && body.contains(cover);
     const cover = q('#d-cover');
     const showCover = async () => {
@@ -584,6 +601,7 @@ const HOW = `<section><div class="how">
   ['⌘ F', 'Search'],
   ['⌘ Z', 'Undo; with ⇧, redo'],
   ['B', 'Bookmark'],
+  ['T', 'Turn the book round, to read its back'],
   ['R', 'Back to where you were'],
   ['+ − 0', 'Zoom'],
   ['M', 'Reading glass'],
