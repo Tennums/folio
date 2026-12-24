@@ -1,5 +1,5 @@
-// The whole library at once: bookcases side by side along a wall, every book in its place, its title on its spine. From
-// here you walk up to a book, and stand at its plank (shelf.js), where it can be taken out and read.
+// The whole library at once: a wall of bookcases, joined as in an old reading room, every book in its place, its title on its
+// spine. From here you walk up to a book, and stand at its plank (shelf.js), where it can be taken out and read.
 //
 // It is the same arrangement as the shelf's: each of its rows is a plank here, six to a case, and a book is as wide and as
 // high as it is there. So when the walk ends the shelf can take over in the same spot. Thousands of books are drawn as
@@ -18,14 +18,14 @@ import { FONTS } from './textures.js';
 export const PLANK_WIDE = 84; // what stands on one plank of a case (world units, as on the shelf)
 const PLANKS = 6; // to a case
 const BOARD = 1.3; // how thick the boards are
-const SIDE = 1.7;
+const SIDE = 3.2; // half a pilaster: two neighbours carry one between them
 const CASE_W = PLANK_WIDE + 2 + 2 * SIDE;
-const PLINTH = 5;
-const CORNICE = 8;
+const PLINTH = 14; // the panelled foot
+const CORNICE = 14; // architrave, frieze (with the case's name), dentils and crown
+const FRIEZE = 5; // the frieze's middle, over the architrave's foot
 const DEEP = 18.5;
 const SPINES = -2.6; // the books stand a little back from the boards' front edge
 const TOP = PLINTH + BOARD + PLANKS * ROW_SPACING + CORNICE;
-const BETWEEN = 9; // two cases that don't belong together
 const FOV = 18;
 const TAN = Math.tan((FOV * Math.PI) / 360);
 
@@ -55,6 +55,8 @@ vec3 outside(vec3 n, float y) {
 
 const WOOD_VERT = /* glsl */ `
 attribute float inner;
+attribute float shade;
+varying float vShade;
 varying vec3 vP;
 varying vec3 vN;
 varying vec2 vUv;
@@ -64,6 +66,7 @@ void main() {
   vN = normal;
   vUv = uv;
   vIn = inner;
+  vShade = shade;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 const WOOD_FRAG = /* glsl */ `
@@ -75,11 +78,12 @@ varying vec3 vP;
 varying vec3 vN;
 varying vec2 vUv;
 varying float vIn;
+varying float vShade; // what the mouldings keep from each other
 void main() {
   vec3 c = tint * mix(vec3(1.0), texture2D(map, vUv).rgb, grain);
   float h = mod(vP.y - ${(PLINTH + BOARD).toFixed(2)} + 0.02, ${ROW_SPACING.toFixed(2)});
   vec3 E = vIn > 0.5 ? inCase(h, -vP.z, vP.y) * (vN.y < -0.5 ? 0.45 : 1.0) : outside(vN, vP.y);
-  gl_FragColor = vec4(c * E, 1.0);
+  gl_FragColor = vec4(c * E * vShade, 1.0);
   #include <colorspace_fragment>
 }`;
 
@@ -172,63 +176,191 @@ void main() {
 }`;
 
 // ------------------------------------------------------------------ the case
-let caseGeo = null;
-/** One case, its front at z = 0, its left side at x = 0, standing on y = 0. */
-function caseGeometry() {
-  if (caseGeo) return caseGeo;
+const caseGeos = new Map();
+/** One case, its front at z = 0, its left side at x = 0, standing on y = 0. Half of each pilaster is its own; where the wall
+ * ends (`first`, `last`) it has the other half as well, and the mouldings go round the corner. */
+function caseGeometry(first, last) {
+  const key = `${first}${last}`;
+  if (caseGeos.has(key)) return caseGeos.get(key);
   const pos = [];
   const nor = [];
   const uv = [];
   const inner = [];
+  const shades = [];
   const idx = [];
-  // a rectangle: a corner, its two edges, its normal; the grain runs along the longer one
-  const quad = (o, a, b, n, inside) => {
+  // four corners, going round; a normal and a shade for all or for each. The grain runs along the longer edge, or, where
+  // pieces have to look like one, along the wall: twice over a case, so that it goes on in the next
+  const face = (p, n, shade = 1, inside = false, level = false) => {
     const i = pos.length / 3;
+    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const a = sub(p[1], p[0]);
+    const b = sub(p[3], p[0]);
     const la = Math.hypot(...a);
     const lb = Math.hypot(...b);
     const shift = (i * 0.137) % 1;
-    for (const [s, t] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
-      pos.push(o[0] + s * a[0] + t * b[0], o[1] + s * a[1] + t * b[1], o[2] + s * a[2] + t * b[2]);
-      nor.push(...n);
+    p.forEach((v, j) => {
+      const s = j === 1 || j === 2 ? 1 : 0;
+      const t = j > 1 ? 1 : 0;
+      pos.push(...v);
+      nor.push(...(n[0].length ? n[j] : n));
       const [along, across] = la >= lb ? [s * la, t * lb] : [t * lb, s * la];
-      uv.push(along / 44 + shift, 0.14 + 0.84 * Math.min(1, across / 26));
+      const down = (TOP - v[1] + Math.abs(v[2])) % 52;
+      if (level) uv.push((v[0] * 2) / CASE_W, 0.14 + 0.84 * (1 - Math.abs(down / 26 - 1)));
+      else uv.push(along / 44 + shift, 0.14 + 0.84 * Math.min(1, across / 26));
       inner.push(inside ? 1 : 0);
-    }
-    idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+      shades.push(shade.length ? shade[j] : shade);
+    });
+    // (whichever way round it was given, you see it from where its normal points)
+    const m = n[0].length ? n[0] : n;
+    const d = sub(p[2], p[0]);
+    const e = sub(p[3], p[1]);
+    const out = (d[1] * e[2] - d[2] * e[1]) * m[0] + (d[2] * e[0] - d[0] * e[2]) * m[1] + (d[0] * e[1] - d[1] * e[0]) * m[2] > 0;
+    idx.push(...(out ? [i, i + 1, i + 2, i, i + 2, i + 3] : [i, i + 2, i + 1, i, i + 3, i + 2]));
   };
-  const front = (x0, x1, y0, y1, z = 0) => quad([x0, y0, z], [x1 - x0, 0, 0], [0, y1 - y0, 0], [0, 0, 1], false);
+  const quad = (o, a, b, n, inside, shade) => {
+    const at = (s, t) => [0, 1, 2].map((k) => o[k] + s * a[k] + t * b[k]);
+    face([at(0, 0), at(1, 0), at(1, 1), at(0, 1)], n, shade, inside);
+  };
+  const front = (x0, x1, y0, y1, z = 0, shade = 1) => face([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], [0, 0, 1], shade);
+  // a moulding from x0 to x1: its profile from the foot up, [height, how far forward, shade]. It turns the corner at an end
+  // that is free, and goes back as far as `back`
+  const moulding = (x0, x1, line, { left = false, right = false, back = 0 } = {}) => {
+    const x = (z, end) => (end ? x1 + (right ? Math.max(0, z - back) : 0) : x0 - (left ? Math.max(0, z - back) : 0));
+    for (let i = 1; i < line.length; i++) {
+      const [y0, z0, s0 = 1] = line[i - 1];
+      const [y1, z1, s1 = 1] = line[i];
+      const l = Math.hypot(y1 - y0, z1 - z0);
+      const n = [(y1 - y0) / l, (z0 - z1) / l]; // (forward, up)
+      face([[x(z0, 0), y0, z0], [x(z0, 1), y0, z0], [x(z1, 1), y1, z1], [x(z1, 0), y1, z1]], [0, n[1], n[0]], [s0, s0, s1, s1], false, Math.abs(y1 - y0) < 20);
+      for (const [end, free, side] of [[0, left, -1], [1, right, 1]])
+        if (free) face([[x(z0, end), y0, z0], [x(z0, end), y0, back], [x(z1, end), y1, back], [x(z1, end), y1, z1]], [side * n[0], n[1], 0], [s0, s0, s1, s1]);
+    }
+  };
+  /** A quarter round or a hollow between two points of a profile. */
+  const curve = (y0, z0, y1, z1, hollow, s0 = 1, s1 = 1, n = 5) =>
+    Array.from({ length: n + 1 }, (_, i) => {
+      const a = (i / n) * (Math.PI / 2);
+      const [u, v] = hollow ? [Math.sin(a), 1 - Math.cos(a)] : [1 - Math.cos(a), Math.sin(a)];
+      return [lerp(y0, y1, u), lerp(z0, z1, v), lerp(s0, s1, i / n)];
+    });
+
   const W = CASE_W;
   const foot = PLINTH + BOARD;
   const head = TOP - CORNICE;
-  // its sides, outside and in
-  for (const x of [0, W]) quad([x, 0, x ? 0 : -DEEP], [0, 0, x ? -DEEP : DEEP], [0, TOP, 0], [x ? 1 : -1, 0, 0], false);
+  const from = first ? -SIDE : 0;
+  const to = last ? W + SIDE : W;
+  const wall = { left: first, right: last };
+  // the inside: its sides, its boards with a rounded edge, and the back, a panel to each
   quad([SIDE, foot, 0], [0, 0, -DEEP], [0, head - foot, 0], [1, 0, 0], true);
   quad([W - SIDE, foot, -DEEP], [0, 0, DEEP], [0, head - foot, 0], [-1, 0, 0], true);
-  front(0, SIDE, 0, head);
-  front(W - SIDE, W, 0, head);
-  // the boards
   for (let k = 0; k < PLANKS; k++) {
     const y = plankY(k);
     quad([SIDE, y, 0], [W - 2 * SIDE, 0, 0], [0, 0, -DEEP], [0, 1, 0], true);
-    front(SIDE, W - SIDE, y - BOARD, y);
-    // the back, a panel to each
-    quad([SIDE, y, -DEEP], [W - 2 * SIDE, 0, 0], [0, k ? ROW_SPACING - BOARD : ROW_SPACING, 0], [0, 0, 1], true);
+    front(SIDE, W - SIDE, y - BOARD, y - 0.95, 0, 0.62);
+    front(SIDE, W - SIDE, y - 0.95, y - 0.3, 0, [0.9, 0.9, 1.02, 1.02]);
+    front(SIDE, W - SIDE, y - 0.3, y, 0, 1.22);
+    quad([SIDE, y, -DEEP], [W - 2 * SIDE, 0, 0], [0, k ? ROW_SPACING - BOARD : ROW_SPACING, 0], [0, 0, 1], true, 0.8);
     quad([SIDE, k ? y - BOARD + ROW_SPACING : head, -DEEP], [W - 2 * SIDE, 0, 0], [0, 0, DEEP], [0, -1, 0], true);
   }
-  // the plinth; the cornice, a little forward, and what lies on it
-  front(SIDE, W - SIDE, 0, PLINTH);
-  front(-0.7, W + 0.7, head, TOP - 1.6, 0.5);
-  front(-1.3, W + 1.3, TOP - 1.6, TOP, 1.2);
-  quad([-1.3, TOP - 1.6, 0], [W + 2.6, 0, 0], [0, 0, 1.2], [0, -1, 0], false);
-  quad([-0.7, head, 0], [W + 1.4, 0, 0], [0, 0, 0.5], [0, -1, 0], false);
-  quad([-1.3, TOP, 1.2], [W + 2.6, 0, 0], [0, 0, -DEEP - 1.2], [0, 1, 0], false);
+  // a flat arch over the upper plank, with a bead along it and a keystone
+  const arch = (u) => head - 1.5 - 3.6 * (1 - Math.sqrt(1 - 0.96 * u * u));
+  const N = 36;
+  for (let i = 0; i < N; i++) {
+    // (closer together towards the sides, where it bends)
+    const [u0, u1] = [i, i + 1].map((j) => Math.sin((j / N - 0.5) * Math.PI));
+    const [x0, x1] = [u0, u1].map((u) => W / 2 + u * (W / 2 - SIDE));
+    const [y0, y1] = [arch(u0), arch(u1)];
+    face([[x0, y0 + 0.5, 0], [x1, y1 + 0.5, 0], [x1, head, 0], [x0, head, 0]], [0, 0, 1], [0.95, 0.95, 0.72, 0.72], false, true);
+    face([[x0, y0, 0.3], [x1, y1, 0.3], [x1, y1 + 0.55, 0.3], [x0, y0 + 0.55, 0.3]], [0, 0, 1], [0.8, 0.8, 1.25, 1.25], false, true);
+    face([[x0, y0, 0.3], [x1, y1, 0.3], [x1, y1, -1.6], [x0, y0, -1.6]], [0, -1, 0], 0.7);
+  }
+  const mid = W / 2;
+  face([[mid - 1.3, head - 2.5, 1], [mid + 1.3, head - 2.5, 1], [mid + 1.9, head + 0.4, 1], [mid - 1.9, head + 0.4, 1]], [0, 0, 1], [0.95, 0.95, 1.12, 1.12]);
+  face([[mid + 1.3, head - 2.5, 1], [mid + 1.3, head - 2.5, 0], [mid + 1.9, head + 0.4, 0], [mid + 1.9, head + 0.4, 1]], [1, 0, 0], 0.8);
+  face([[mid - 1.3, head - 2.5, 1], [mid - 1.3, head - 2.5, 0], [mid - 1.9, head + 0.4, 0], [mid - 1.9, head + 0.4, 1]], [-1, 0, 0]);
+  face([[mid - 1.3, head - 2.5, 1], [mid + 1.3, head - 2.5, 1], [mid + 1.3, head - 2.5, 0], [mid - 1.3, head - 2.5, 0]], [0, -1, 0], 0.8);
+
+  // the foot: a skirting, three raised panels, and a ledge under the books
+  const skirting = (z) => [[0, z, 0.7], [2.4, z], ...curve(2.4, z, 3.4, z - 0.8, true, 1.1, 0.9)];
+  front(SIDE, W - SIDE, 0, PLINTH, 0, [0.95, 0.95, 0.9, 0.9]);
+  moulding(SIDE, W - SIDE, skirting(1.1));
+  moulding(SIDE, W - SIDE, [...curve(PLINTH - 1.3, 0, PLINTH - 0.4, 0.8, true, 0.6, 0.9), [PLINTH, 0.8, 1.15], [PLINTH, 0, 1.1]]);
+  const panel = (x0, x1, y0, y1, z) => {
+    // rings, each a little further in: [how far, the shade of its upper, lower, left and right side]
+    const rings = [[0, 0.38, 1.3, 0.48, 1.2], [0.5, 0.8, 0.8, 0.8, 0.8], [0.85, 1.32, 0.58, 1.18, 0.68], [1.7, 1, 1, 1, 1]];
+    rings.forEach(([d, up, low, left, right], i) => {
+      if (i === rings.length - 1) return front(x0 + d, x1 - d, y0 + d, y1 - d, z);
+      const e = rings[i + 1][0];
+      const c = (k, kk) => [[x0 + k, y0 + kk, z], [x1 - k, y0 + kk, z], [x1 - k, y1 - kk, z], [x0 + k, y1 - kk, z]];
+      const o = c(d, d);
+      const n = c(e, e);
+      [low, right, up, left].forEach((s, j) => face([o[j], o[(j + 1) % 4], n[(j + 1) % 4], n[j]], [0, 0, 1], s));
+    });
+  };
+  const wide = (W - 2 * SIDE - 2 * 1.8 - 2 * 2.4) / 3;
+  for (let i = 0; i < 3; i++) panel(SIDE + 1.8 + i * (wide + 2.4), SIDE + 1.8 + i * (wide + 2.4) + wide, 4.6, PLINTH - 2.2, 0.12);
+
+  // the pilasters, by halves: a pedestal, a base, the fluted shaft, a capital
+  const pilaster = (x, dir) => {
+    const half = (w, line, back = 0) => (dir > 0 ? moulding(x, x + w, line, { right: true, back }) : moulding(x - w, x, line, { left: true, back }));
+    const Z = 1.3;
+    front(x + (dir < 0 ? -SIDE : 0), x + (dir < 0 ? 0 : SIDE), 0, head);
+    half(3, [[0, Z, 0.95], [PLINTH, Z]]);
+    half(3, skirting(Z + 0.9), Z);
+    panel(x - 2, x + 2, 4.6, PLINTH - 2.2, Z + 0.1);
+    half(3, [...curve(PLINTH - 1.3, Z, PLINTH - 0.4, Z + 0.6, true, 0.65, 0.95), [PLINTH, Z + 0.6, 1.15], [PLINTH, Z, 1.1]], Z);
+    // (two rings and a hollow)
+    const b = PLINTH;
+    half(2.5, [[b, Z + 0.5, 0.9], [b + 0.8, Z + 0.5, 1.1], ...curve(b + 0.8, Z + 0.5, b + 1.5, Z + 0.1, true, 0.75, 0.75), ...curve(b + 1.5, Z + 0.1, b + 2.2, Z + 0.35, false, 0.8, 1.15), [b + 2.4, Z, 1]], 0);
+    const y0 = b + 2.2;
+    const y1 = head - 4.6;
+    half(2.45, [[y0, Z], [y1 + 0.2, Z, 0.8]]);
+    // three flutes, dark on the side the light comes from (the middle one is shared)
+    for (const [u0, u1, s0, s1] of dir > 0 ? [[0, 0.55, 0.72, 1.22], [1.1, 1.65, 0.4, 0.72], [1.65, 2.2, 0.72, 1.22]] : [[-0.55, 0, 0.4, 0.72], [-2.2, -1.65, 0.4, 0.72], [-1.65, -1.1, 0.72, 1.22]]) {
+      front(x + u0, x + u1, y0 + 1.6, y1 - 1.6, Z + 0.1, [s0, s1, s1, s0]);
+      front(x + u0, x + u1, y1 - 1.6, y1 - 1.2, Z + 0.1, 0.42);
+      front(x + u0, x + u1, y0 + 1.2, y0 + 1.6, Z + 0.1, 1.25);
+    }
+    half(2.45, [...curve(y1, Z, y1 + 0.35, Z + 0.3, false, 0.8, 1.1), ...curve(y1 + 0.35, Z + 0.3, y1 + 0.7, Z, true, 1.1, 0.7)], Z);
+    half(2.5, [[y1 + 0.7, Z, 0.9], [y1 + 2, Z, 0.8], ...curve(y1 + 2, Z, y1 + 3.3, Z + 0.75, true, 0.75, 1.1), [y1 + 3.3, Z + 0.95, 0.9], [head, Z + 0.95, 1.1]], 0.9);
+    // over it the frieze comes forward too, with a small panel
+    half(3, [[head + 1.6, Z, 0.9], [head + 8.4, Z, 0.68]]);
+    panel(x - 1.9, x + 1.9, head + 2.9, head + 7.1, Z + 0.1);
+  };
+  pilaster(0, 1);
+  pilaster(W, -1);
+  if (first) pilaster(0, -1);
+  if (last) pilaster(W, 1);
+  if (first) quad([from, 0, -DEEP], [0, 0, DEEP], [0, TOP, 0], [-1, 0, 0], false);
+  if (last) quad([to, 0, 0], [0, 0, -DEEP], [0, TOP, 0], [1, 0, 0], false);
+
+  // the entablature: architrave, frieze, dentils, and a crown that goes from one end of the wall to the other
+  moulding(from, to, [[head, 0, 0.6], [head, 1.5, 0.7], [head + 0.8, 1.5, 1], [head + 0.8, 1.8, 0.8], ...curve(head + 0.8, 1.8, head + 1.6, 2.2, true, 0.95, 1.15), [head + 1.6, 0, 1.1]], wall);
+  moulding(from, to, [[head + 1.6, 0.5], [head + 8.4, 0.5, 0.66]]);
+  const d0 = head + 8.4;
+  moulding(from, to, [...curve(d0, 0.5, d0 + 0.6, 1.7, false, 0.7, 1.05), [d0 + 0.6, 1.8], [d0 + 2.1, 1.8, 0.4]], wall);
+  const teeth = Math.round(W / 2.3);
+  const t = W / teeth;
+  for (let i = first ? -1 : 0; i < teeth + (last ? 1 : 0); i++) {
+    const x0 = (i + 0.22) * t;
+    const x1 = (i + 0.78) * t;
+    front(x0, x1, d0 + 0.7, d0 + 2.1, 2.9, [1.12, 1.12, 0.85, 0.85]);
+    quad([x0, d0 + 0.7, 1.8], [x1 - x0, 0, 0], [0, 0, 1.1], [0, -1, 0], false, 0.8);
+    quad([x1, d0 + 0.7, 1.8], [0, 0, 1.1], [0, 1.4, 0], [1, 0, 0], false, 0.7);
+    quad([x0, d0 + 0.7, 1.8], [0, 0, 1.1], [0, 1.4, 0], [-1, 0, 0], false, 0.9);
+  }
+  const c0 = d0 + 2.1;
+  moulding(from, to, [[c0, 1.8, 0.5], [c0, 3.6, 0.7], [c0 + 0.9, 3.6, 1.05], [c0 + 0.9, 3.9, 0.7], ...curve(c0 + 0.9, 3.9, c0 + 1.8, 4.6, true, 0.75, 0.95), ...curve(c0 + 1.8, 4.6, c0 + 2.7, 5.4, false, 0.95, 1.12), [c0 + 2.7, 5.7, 0.9], [TOP, 5.7, 1.2], [TOP, -DEEP, 1]], wall);
+
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('inner', new THREE.Float32BufferAttribute(inner, 1));
+  g.setAttribute('shade', new THREE.Float32BufferAttribute(shades, 1));
   g.setIndex(idx);
-  return (caseGeo = g);
+  caseGeos.set(key, g);
+  return g;
 }
 
 /** A book as a box one unit large, its spine at z = 0: its spine, top and two boards (the rest is never seen). */
@@ -320,15 +452,15 @@ export class Hall {
     let c = null;
     let x = 0;
     let was = null;
-    const next = (joined) => {
-      if (c) x += CASE_W + (joined ? 0 : BETWEEN);
+    const next = () => {
+      if (c) x += CASE_W;
       cases.push((c = { x, planks: [], units: new Set(), mesh: null }));
     };
     for (const r of rows) {
       const starts = r.unit !== was;
       const n = sizes.get(r.unit);
-      if (!c || c.planks.length === PLANKS) next(!starts);
-      else if (starts && (c.planks.length + n > PLANKS || n > PLANKS / 2)) next(false);
+      if (!c || c.planks.length === PLANKS) next();
+      else if (starts && (c.planks.length + n > PLANKS || n > PLANKS / 2)) next();
       was = r.unit;
       c.units.add(r.unit);
       c.planks.push(this.layPlank(r, shelf.rows.indexOf(r)));
@@ -356,7 +488,7 @@ export class Hall {
     this.kept.clear();
     const last = cases[cases.length - 1];
     this.width = last ? last.x + CASE_W : 0;
-    this.span.set(0, this.width);
+    this.span.set(-SIDE, this.width + SIDE);
     this.floor.scale.set(this.width + 4000, 1, 460);
     this.floor.position.set(this.width / 2, 0, 230 - DEEP - 1);
     this.restyle();
@@ -398,12 +530,12 @@ export class Hall {
     return all.length ? [...new Set([all[0], all[all.length - 1]].map((b) => this.app.initialOf(b.e.meta)).filter(Boolean))].join(' – ') : '';
   }
 
-  /** The case in oak, or painted like the shelf's boards. */
+  /** The cases in oak, stained dark as in an old library, or painted like the shelf's boards. */
   restyle() {
     const { plank, theme } = this.app;
     const painted = plank === 'painted' || plank === 'glass';
     this.wood.uniforms.grain.value = painted ? 0.12 : 1;
-    this.wood.uniforms.tint.value.set(!painted ? '#ffffff' : theme === 'dark' ? '#33302a' : '#dcd8cc');
+    this.wood.uniforms.tint.value.set(!painted ? '#cdb09c' : theme === 'dark' ? '#33302a' : '#dcd8cc');
     this.app.invalidate();
   }
 
@@ -412,7 +544,7 @@ export class Hall {
     if (k.mesh) return;
     const g = (k.mesh = new THREE.Group());
     g.position.x = k.x;
-    g.add(new THREE.Mesh(caseGeometry(), this.wood));
+    g.add(new THREE.Mesh(caseGeometry(k === this.cases[0], k === this.cases[this.cases.length - 1]), this.wood));
     const books = k.planks.flatMap((p, pi) => p.books.map((b) => ({ ...b, pi })));
     const at = new Float32Array(books.length * 3);
     const size = new Float32Array(books.length * 3);
@@ -447,8 +579,8 @@ export class Hall {
       const i = p.length / 3;
       const v = pi * (STRIP + CARD) + STRIP;
       for (const [s, t] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
-        p.push(SIDE + 1 + (s * PIC_W) / RES, y1 - (1 - t) * (CARD / RES), 0.12);
-        uv.push(s, 1 - (v + (1 - t) * CARD) / PIC_H);
+        p.push(SIDE + 1 + (s * PIC_W) / RES, y1 - (1 - t) * ((CARD - 2) / RES), pi === PLANKS - 1 ? 0.95 : 0.12); // (the lowest hang over the ledge)
+        uv.push(s, 1 - (v + 2 + (1 - t) * (CARD - 2)) / PIC_H);
       }
       ix.push(i, i + 1, i + 2, i, i + 2, i + 3);
     });
@@ -469,7 +601,7 @@ export class Hall {
   makeSign(text) {
     const h = 5;
     const res = 22;
-    const c = makeCanvas((CASE_W - 8) * res, h * res);
+    const c = makeCanvas((CASE_W - 4 * SIDE) * res, h * res);
     const x = c.getContext('2d');
     const w = drawCard(x, text, c.width / 2, 0, c.height, c.width);
     const tex = new THREE.CanvasTexture(c);
@@ -478,7 +610,7 @@ export class Hall {
     const geo = new THREE.PlaneGeometry(w / res, h);
     const uv = geo.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setX(i, 0.5 + ((uv.getX(i) - 0.5) * w) / c.width);
-    geo.translate(CASE_W / 2, TOP - 1.6 - (CORNICE - 1.6) / 2, 0.75);
+    geo.translate(CASE_W / 2, TOP - CORNICE + FRIEZE, 0.75);
     const m = new THREE.Mesh(geo, this.mat(CARD_VERT, CARD_FRAG, { pictures: { value: tex }, stamped: { value: 1 } }, { transparent: true }));
     m.userData.tex = tex;
     return m;
@@ -555,7 +687,7 @@ export class Hall {
         const reach = (side) => Math.min(...taken.map((t) => (side < 0 ? (t[1] <= mid ? mid - t[1] : 1e9) : t[0] >= mid ? t[0] - mid : 1e9)), side < 0 ? mid : PIC_W - mid);
         const room = 2 * Math.min(reach(-1), reach(1)) - 8;
         const wide = Math.max((s.x1 - s.x0) * RES, 9 * RES);
-        const w = drawCard(P.ctx, s.label, mid, foot + 1, CARD - 2, Math.min(room, wide + 6 * RES));
+        const w = drawCard(P.ctx, s.label, mid, foot + 3, CARD - 4, Math.min(room, wide + 6 * RES));
         if (w) taken.push([mid - w / 2, mid + w / 2]);
       }
       P.p++;
@@ -638,7 +770,7 @@ export class Hall {
     const all = (this.width + 30) / (2 * TAN * this.camera.aspect); // (no further than to see them all)
     to.d = clamp(to.d, home.d * 0.3, Math.max(home.d, Math.min(home.d * 2, all)));
     const half = TAN * to.d * this.camera.aspect;
-    const edge = 8;
+    const edge = 8 + SIDE;
     if (this.width + 2 * edge <= 2 * half) to.x = this.width / 2;
     else to.x = clamp(to.x, half - edge - slack, this.width - half + edge + slack);
     const k = clamp((home.d - to.d) / (home.d * 0.35), 0, 1); // (up and down only once you are close)

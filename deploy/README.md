@@ -122,7 +122,7 @@ toestel, en bewaart dat resultaat. Vanaf dan werkt alles zoals bij een PDF: mark
 
 ### Rondlopen in de bibliotheek
 
-Vanaf vier planken opent Folio met de hele bibliotheek: kasten naast elkaar. Sleep of scroll om erlangs te lopen, zoom
+Vanaf vier planken opent Folio met de hele bibliotheek: één wand van aaneengesloten kasten, met pilasters en een kroonlijst zoals in een klassieke bibliotheek. Sleep of scroll om erlangs te lopen, zoom
 met de `+` en `-` of met twee vingers, en kies onderaan een kast om er recht naartoe te gaan. Klik op een boek en je
 loopt tot bij zijn plank; van daaruit open je het. Met `Esc` of de knop met de kast ga je weer achteruit.
 
