@@ -6,6 +6,7 @@
 // … and on a folder with books, on a NAS for instance (books.mjs):
 //
 //   GET /nas/library         its PDFs and EPUBs, with their folders, titles, authors and sizes; ?have=<version>: 204 if that is still so
+//   POST /nas/refresh        look through the folder now, not when it is due again
 //   GET /nas/file/<id>       one of them, or a part of it (Range)
 //   GET /nas/cover/<id>      the picture on the cover of an EPUB
 //
@@ -67,6 +68,10 @@ async function fromZotero(path, res) {
 
 async function fromBooks(path, query, req, res) {
   if (!books) return json(res, 404, { error: 'There is no folder with books' });
+  if (path === 'refresh') {
+    books.again();
+    return json(res, 202, { busy: true });
+  }
   if (path === 'library') {
     const lib = books.library();
     if (query.get('have') !== lib.version) return json(res, 200, lib);
@@ -132,7 +137,6 @@ async function fromApp(path, req, res) {
 const server = createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   try {
-    if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'Read only' });
     let path;
     let query;
     try {
@@ -142,6 +146,7 @@ const server = createServer(async (req, res) => {
     } catch {
       return json(res, 400, { error: 'Bad address' });
     }
+    if (path === 'nas/refresh' ? req.method !== 'POST' : req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'Read only' });
     if (path === 'healthz') return json(res, 200, { ok: true, zotero: !!zotero, books: !!books });
     if (path.startsWith('zotero/')) await fromZotero(path.slice(7), res);
     else if (path.startsWith('nas/')) await fromBooks(path.slice(4), query, req, res);

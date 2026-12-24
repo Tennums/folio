@@ -11,6 +11,7 @@ import { CLOTHS, CLOTH_NAMES } from './textures.js';
 import { flagsOf } from './markers.js';
 import { Numbers, fold } from './text.js';
 import { appeared, zoteroLink } from './zotero.js';
+import { loadNas } from './nas.js';
 import { $, choose, esc, field, fill, slider, typing } from './ui-common.js';
 import { coverPic, spinePic, spineSize, tile } from './ui-pictures.js';
 
@@ -238,6 +239,15 @@ export class PanelUI {
   }
 
   // ------------------------------------------------------------------ settings
+  /** The folder on the NAS: how many books come from it, when it was last looked through, and a button to do so now. */
+  nasLines() {
+    const n = this.app.metas.filter((m) => m.nas).length;
+    const left = loadNas().gone.length;
+    const at = new Date(this.app.nasAt);
+    const when = at.toDateString() === new Date().toDateString() ? at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : at.toLocaleDateString();
+    return `<section><div class="line"><span>NAS</span><span style="display:flex;align-items:center"><span class="quiet">${n} ${n === 1 ? 'book' : 'books'}, seen ${esc(when)}</span><button type="button" class="ib" id="st-nas" aria-label="Refresh the NAS" title="Refresh the NAS">${ICON.reset}</button></span></div>${left ? `<button type="button" class="btn" id="st-nas-back">Bring back what you removed (${left})</button>` : ''}</section>`;
+  }
+
   openSettings(tab = 'app') {
     const app = this.app;
     const body = this.openPanel(
@@ -250,6 +260,7 @@ export class PanelUI {
          <div class="line"><span>Strong shine-through</span><button type="button" class="switch" id="st-through" role="switch" aria-checked="${app.strongThrough}" aria-label="The other side’s print shows through more strongly"></button></div></section>
          <section><h3>New books</h3><div class="kinds" id="st-bind" role="radiogroup" aria-label="Binding for new books">${this.kinds(defaultBinding(), '#6b2238')}</div></section>
          <section><div class="line"><span>Storage</span><span class="quiet" id="st-storage"></span></div><div class="meter"><i id="st-bar"></i></div><div class="line" style="margin-top:6px"><span>Backup</span><span style="display:flex"><button type="button" class="ib" id="st-save" aria-label="Save everything in one file" title="Save everything in one file"${app.metas.length ? '' : ' disabled'}>${ICON.keep}</button><button type="button" class="ib" id="st-back" aria-label="Bring a backup back" title="Bring a backup back">${ICON.bring}</button></span></div><p class="quiet" id="st-keep" hidden>Add Folio to the Home Screen to keep your books safe.</p></section>
+         ${app.nasAt ? this.nasLines() : ''}
        </div>
        <div data-pane="help">${HOW}</div>`,
     );
@@ -265,6 +276,9 @@ export class PanelUI {
       app.setStrongThrough(!app.strongThrough);
       through.setAttribute('aria-checked', String(app.strongThrough));
     });
+    const nas = (id, back) => body.querySelector(id)?.addEventListener('click', () => (this.closePanel(), app.refreshNas(back)));
+    nas('#st-nas', false);
+    nas('#st-nas-back', true);
     body.querySelector('#st-save').addEventListener('click', () => app.backUp());
     body.querySelector('#st-back').addEventListener('click', () => $('backup-input').click());
     const bind = body.querySelector('#st-bind');

@@ -81,11 +81,20 @@ export class Books {
     return {
       version: `${this.born ||= Date.now().toString(36)}-${this.stamp}`,
       complete: !this.error && this.walked > 0 && !this.busy,
+      busy: !!this.busy,
+      at: this.walked,
       left: this.todo,
       error: this.error,
       ...this.counts,
       books: this.list,
     };
+  }
+
+  /** Asked for by hand: at once (or once more, after the walk that is going on), and what couldn't be read is tried again. */
+  again() {
+    this.retry = true;
+    if (this.busy) this.more = true;
+    else this.refresh();
   }
 
   refresh() {
@@ -98,11 +107,17 @@ export class Books {
         this.busy = null;
         this.walked = Date.now();
         this.stamp++;
+        if (this.more) {
+          this.more = false;
+          this.refresh();
+        }
       }));
   }
 
   async read() {
     this.known ||= await this.recall();
+    const { retry } = this;
+    this.retry = false;
     const { files, others, shut } = await walk(this.dir);
     this.error = null;
     const now = new Map();
@@ -112,7 +127,7 @@ export class Books {
       const s = await lstat(join(this.dir, f.path)).catch(() => null);
       if (!s) return;
       const was = this.known.get(f.path);
-      const same = was && was.v === V && was.size === s.size && was.mtime === Math.floor(s.mtimeMs);
+      const same = was && was.v === V && !(retry && was.bad) && was.size === s.size && was.mtime === Math.floor(s.mtimeMs);
       const b = { ...f, size: s.size, mtime: Math.floor(s.mtimeMs), ...(same && { v: V, about: was.about, bad: was.bad }) };
       if (f.opf) {
         if (!opfs.has(f.opf)) opfs.set(f.opf, readFile(join(this.dir, f.opf), 'utf8').then(readOpf, () => null));

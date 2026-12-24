@@ -19,7 +19,7 @@ import { makeBackup, openBackup, restoreBackup } from './backup.js';
 import { importFiles, exportAnnotated, folderShelves, filesFromDrop, knownCover } from './library.js';
 import { EPUB_V, openEpub, typeset } from './typeset.js';
 import { dontFetch, loadLink, placeBooks, readLibrary, remoteFile, saveLink, takeNames, takeSource } from './zotero.js';
-import { byFolder, compareNas, fetchFromNas, leaveOnNas, loadNas, nasCover, nasUrl, placeNas, readNas, saveNas, shapeOf } from './nas.js';
+import { askNas, byFolder, compareNas, fetchFromNas, leaveOnNas, loadNas, nasCover, nasUrl, placeNas, readNas, saveNas, shapeOf } from './nas.js';
 import { fromFor, fromOf, relay } from './leaves.js';
 import { canvasToBlob, openPdf, openRemotePdf, readMeta, readOutline, renderPageToCanvas, samplePages, TONE_V } from './pdfdoc.js';
 import { COVER_V, coverCut, judgeCover } from './cover.js';
@@ -1299,19 +1299,20 @@ class App {
 
   // ---------------------------------------------------------------- a folder on the NAS (nas.js)
   /** Is there a folder with books beside this Folio? Its books come to stand here, and what is added to it later. */
-  async findNas(asked = false) {
+  async findNas() {
     clearTimeout(this.nasT);
     let next = NAS_REST;
     try {
-      const lib = document.hidden && !asked ? 'same' : await readNas(asked ? '' : this.nasVersion);
+      const lib = document.hidden ? 'same' : await readNas(this.nasVersion);
       if (!lib) return; // (there is none)
       if (lib !== 'same') {
-        this.nasLeft = lib.left;
+        this.nasLeft = lib.left || lib.busy;
+        this.nasAt = lib.at;
         this.ui.showNas();
         // (not while a book is carried or a panel is open: the shelf would be laid anew under your hands)
-        if (!asked && (this.shelf.lift || this.ui.panelMode || this.hall.walk)) next = NAS_SOON;
+        if (this.shelf.lift || this.ui.panelMode || this.hall.walk) next = NAS_SOON;
         else {
-          await this.queueImport(0, () => this.takeNas(lib, asked));
+          await this.queueImport(0, () => this.takeNas(lib));
           this.nasVersion = lib.version;
         }
       }
@@ -1319,15 +1320,43 @@ class App {
     } catch (err) {
       // (away from home, say)
       console.warn('nas', err);
-      if (asked) this.ui.toast(err.message || String(err), 5000);
     }
-    this.nasT = setTimeout(() => this.findNas(), next);
+    if (!this.nasAsked) this.nasT = setTimeout(() => this.findNas(), next);
   }
 
-  /** `asked`: by hand, so also what was removed here before. */
-  async takeNas(lib, asked) {
+  /** Asked for by hand: the folder is looked through now, and what has changed is said. `back`: also what was removed here. */
+  async refreshNas(back = false) {
+    if (this.nasAsked) return;
+    this.nasAsked = true;
+    clearTimeout(this.nasT);
+    this.ui.toast('Looking through the NAS …', 90000);
+    try {
+      await askNas();
+      const until = performance.now() + 60e3; // (a very large folder: the rest comes in by itself)
+      let lib;
+      do {
+        await new Promise((r) => setTimeout(r, 600));
+        lib = await readNas();
+      } while (lib && lib.busy && !lib.left && performance.now() < until);
+      if (!lib) throw new Error('There is no folder with books');
+      this.nasLeft = lib.left || lib.busy;
+      this.nasAt = lib.at;
+      if (this.triedCovers) this.triedCovers.clear(); // (a cover that couldn't be had)
+      await this.queueImport(0, () => this.takeNas(lib, { asked: true, back }));
+      this.nasVersion = lib.version;
+    } catch (err) {
+      console.warn('nas', err);
+      this.ui.toast(err instanceof TypeError ? 'The NAS can’t be reached now' : err.message || String(err), 5000);
+    } finally {
+      this.nasAsked = false;
+      this.nasT = setTimeout(() => this.findNas(), this.nasLeft ? NAS_SOON : NAS_REST);
+    }
+  }
+
+  /** `asked`: by hand, so say what has changed; `back`: what was removed here before may come again. */
+  async takeNas(lib, { asked = false, back = false } = {}) {
     const link = loadNas();
-    if (asked) link.gone = [];
+    if (back) link.gone = [];
     const first = !this.metas.some((m) => m.nas);
     const diff = compareNas(this.metas, lib, link.gone);
     const where = placeNas(lib.books);
@@ -1343,6 +1372,11 @@ class App {
       Object.assign(meta, { shelf: s.id, shelfName: s.name, section });
     };
     for (const { meta, book } of diff.placed) stand(meta, book);
+    for (const m of diff.changed) {
+      // (its cover is to be seen anew)
+      for (const k of ['coverV', 'cut', 'from', 'outline', 'pageTone', 'inner']) delete m[k];
+      if (m.look.coverMode === 'image') m.look = chooseLook(m.id, m.nas.title, null);
+    }
     const ids = new Set(this.metas.map((m) => m.id));
     let order = this.sort === 'manual' ? this.metas.reduce((o, m) => Math.max(o, m.order || 0), 0) + 1024 : null;
     const now = Date.now();
@@ -1380,7 +1414,7 @@ class App {
       this.group = 'shelves';
       setPref('group', this.group);
     }
-    if (added.length || diff.lost.length || diff.placed.length) {
+    if (added.length || diff.lost.length || diff.placed.length || diff.changed.length) {
       this.ui.setCount(this.metas.length);
       if (this.reader.isOpen) this.libraryDirty = true;
       else {
@@ -1393,8 +1427,12 @@ class App {
     if (diff.renamed.length) this.showNames(diff.renamed);
     const all = lib.books.length + lib.left;
     if (lib.left) this.ui.toast(`Looking through the NAS: ${lib.books.length} of ${all}`, NAS_SOON + 4e3, lib.books.length / all);
-    else if (added.length || this.nasBusy) this.ui.toast(`${lib.books.length} books on the NAS`, 3000);
-    else if (asked) this.ui.toast(lib.error || (lib.books.length ? 'Nothing new on the NAS' : lib.complete ? 'There are no PDFs or EPUBs in the folder on the NAS' : 'Looking through the NAS …'), 3500);
+    else if (asked) {
+      const said = [[added, 'new'], [diff.placed, 'moved'], [diff.changed, 'changed'], [diff.renamed, 'renamed'], [diff.lost, 'gone']].filter(([l]) => l.length).map(([l, w]) => `${l.length} ${w}`);
+      if (!said.length && lib.books.length) said.push('nothing has changed');
+      if (lib.unread) said.push(`${lib.unread} can’t be read`);
+      this.ui.toast(lib.error || (lib.busy ? 'Still looking through the NAS: what is new comes in by itself' : said.length ? `On the NAS: ${said.join(', ')}` : 'There are no PDFs or EPUBs in the folder on the NAS'), lib.error ? 6000 : 4500);
+    } else if (added.length || this.nasBusy) this.ui.toast(`${lib.books.length} books on the NAS`, 3000);
     this.nasBusy = lib.left > 0;
   }
 

@@ -16,7 +16,7 @@ export class ShelfUI {
     $('empty-folder').addEventListener('click', folder);
     for (const id of ['add-zotero', 'empty-zotero']) $(id).addEventListener('click', () => (this.toggleAddMenu(false), this.openZotero()));
 
-    for (const id of ['add-nas', 'empty-nas']) $(id).addEventListener('click', () => (this.toggleAddMenu(false), app.findNas(true)));
+    for (const id of ['add-nas', 'empty-nas']) $(id).addEventListener('click', () => (this.toggleAddMenu(false), app.refreshNas()));
     $('hall-btn').addEventListener('click', () => (this.closePanel(), app.enterHall()));
     $('cases').addEventListener('click', (e) => {
       const b = e.target.closest('[data-k]');
