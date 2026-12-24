@@ -1584,6 +1584,29 @@ input[type='range']::-moz-range-thumb {
 }
 
 /* ------------------------------------------------------------------ small things */
+/* on the corner of the book in front: turn it round */
+#turn-btn {
+  width: 46px;
+  height: 46px;
+  position: fixed;
+  left: 0;
+  top: 0;
+  background: var(--panel);
+  box-shadow: var(--lift);
+  z-index: 8;
+}
+#d-blurb.short div {
+  max-height: 15em;
+  overflow: hidden;
+  -webkit-mask: linear-gradient(#000 70%, transparent);
+  mask: linear-gradient(#000 70%, transparent);
+}
+#d-blurb p {
+  margin: 0 0 0.6em;
+  line-height: 1.5;
+  user-select: text;
+  -webkit-user-select: text;
+}
 #flag-tip {
   position: fixed;
   left: 0;

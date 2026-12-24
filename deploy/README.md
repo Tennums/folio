@@ -98,7 +98,13 @@ removed* in de instellingen.
 - **Mappen worden kasten.** Elke map op het hoogste niveau is een kast (of meer kasten naast elkaar als ze vol is), de
   mappen eronder zijn de secties op de planken. Losse bestanden komen in *Books*. Zijn er heel veel kleine mappen, zoals
   een map per auteur, dan staan ze per letter samen.
-- **Calibre:** staat er een `metadata.opf` naast het boek, dan komen titel en auteur daaruit.
+- **Calibre:** staat er een `metadata.opf` naast het boek, dan komen titel, auteur, reeks en korte inhoud daaruit. Pas je
+  die aan in Calibre, dan neemt Folio dat over bij de volgende keer dat het de map bekijkt. Zonder `metadata.opf` gebruikt
+  Folio wat er in de EPUB of het Kindle-boek zelf staat.
+  - De boeken van een reeks staan naast elkaar, in de volgorde van de reeks, als je sorteert op toegevoegd, titel of
+    auteur. Bij de andere volgordes, zoals kleur, grootte of je eigen volgorde, niet.
+  - Heeft een boek een korte inhoud, dan staat er een ronde knop op de hoek van het boek vooraan. Daarmee, of met de toets
+    **T**, draai je het om en lees je de achterkant. Is de tekst te lang voor het boek, dan staat hij volledig in de details.
 - **PDF, EPUB en Kindle (MOBI, AZW, AZW3).** KFX, CBZ en andere formaten worden overgeslagen. Staat een boek met dezelfde
   bestandsnaam in meerdere formaten in één map, dan neemt Folio er één: eerst PDF, dan EPUB, AZW3, AZW en MOBI.
 - **Een boek wordt pas opgehaald als je het opent** en blijft daarna op dat toestel, ook offline. De andere boeken staan

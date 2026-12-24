@@ -696,6 +696,87 @@ export function spineArt(meta, look, arc, H, face, aniso, res = 66) {
   return stamped(x, { cloth: look.cloth, foil: label ? GOLD : foilOf(look), label }, aniso);
 }
 
+// ------------------------------------------------------------------ the back
+/** Break paragraphs into lines no wider than `room`. */
+function flowed(x, text, face, size, room) {
+  const out = [];
+  for (const par of text.split('\n')) {
+    let line = '';
+    for (const word of par.split(' ')) {
+      const longer = line ? `${line} ${word}` : word;
+      if (width(x, longer, face, size) <= room) {
+        line = longer;
+        continue;
+      }
+      if (line) out.push(line);
+      line = word;
+      // (a script without spaces, or an address)
+      while (width(x, line, face, size) > room) {
+        const cs = Array.from(line);
+        let n = Math.max(1, Math.min(cs.length - 1, Math.floor((cs.length * room) / width(x, line, face, size))));
+        while (n > 1 && width(x, cs.slice(0, n).join(''), face, size) > room) n--;
+        if (cs.length < 2) break;
+        out.push(cs.slice(0, n).join(''));
+        line = cs.slice(n).join('');
+      }
+    }
+    out.push(line, null); // (null: a little room before the next paragraph)
+  }
+  return out.slice(0, -1);
+}
+
+/** The back of a book, W × H cm: what it is about, and over it which place it has in its series. As much as there is room for. */
+export function backArt(meta, look, W, H, aniso, res = 96) {
+  const x = sheet(W, H, Math.min(res, 1536 / W));
+  const k = Math.min(W / 15.5, H / 22);
+  coat(x, BLIND);
+  x.lineWidth = 0.07 * k;
+  x.strokeRect(0.72 * k, 0.72 * k, W - 1.44 * k, H - 1.44 * k);
+  coat(x, FOIL);
+  const side = 1.75 * k;
+  const room = W - 2 * side;
+  let top = 2.1 * k;
+  if (meta.series) {
+    const { name, index } = meta.series;
+    const s = 0.62 * k;
+    write(x, cut(x, index == null ? name : `${name} · ${index}`, 'small', s, room), 'small', s, W / 2, top, 0.5);
+    top += 0.75 * k;
+    x.lineWidth = 0.035 * k;
+    x.beginPath();
+    x.moveTo(W / 2 - 1.3 * k, top);
+    x.lineTo(W / 2 + 1.3 * k, top);
+    x.stroke();
+    top += 1 * k;
+  }
+  const foot = H - 1.9 * k;
+  const lead = 1.34;
+  const high = (lines, size) => lines.reduce((h, l) => h + (l === null ? 0.5 : lead) * size, 0);
+  let size = 0;
+  let lines = [];
+  for (const s of [0.74, 0.68, 0.62, 0.57, 0.52]) {
+    size = s * k;
+    lines = flowed(x, meta.blurb || '', 'roman', size, room);
+    if (high(lines, size) <= foot - top) break;
+  }
+  // (longer still: to the end of a line, and the rest is in the book's details)
+  let more = false;
+  while (lines.length > 1 && high(lines, size) > foot - top) lines.pop(), (more = true);
+  while (more && lines.at(-1) === null) lines.pop();
+  if (more) {
+    let last = lines.at(-1);
+    while (last.includes(' ') && width(x, `${last} …`, 'roman', size) > room) last = last.replace(/\s+\S*$/, '');
+    lines[lines.length - 1] = `${last.replace(/[\s,.:;…–—-]+$/, '')} …`;
+  }
+  // (a few lines: not all the way up)
+  let y = top + size * 0.5 + Math.max(0, foot - top - high(lines, size)) * 0.2;
+  const right = /^[^\p{L}]*[\u0590-\u08ff]/u.test(meta.blurb || '');
+  for (const l of lines) {
+    if (l !== null) write(x, l, 'roman', size, right ? W - side : side, y, right ? 1 : 0);
+    y += (l === null ? 0.5 : lead) * size;
+  }
+  return stamped(x, { cloth: look.cloth, foil: foilOf(look) }, aniso);
+}
+
 // ------------------------------------------------------------------ the cover
 /** A typeset cover W × H cm: title, ornament and author in a border. */
 export function coverArt(meta, look, W, H, aniso, res = 72) {

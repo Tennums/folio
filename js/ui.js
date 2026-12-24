@@ -48,6 +48,7 @@ export class UI {
       if (this.app.reader.isOpen) this.openBook();
       else this.openShelfPanel(this.app.shelf.rows[this.app.shelf.r]);
     });
+    on('turn-btn', () => this.app.turnBook());
     on('flag-tip', () => this.flagTipGo && this.flagTipGo());
 
     // to a page: slide, or type its number

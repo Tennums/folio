@@ -15,7 +15,8 @@ const REST = 5 * 60e3; // (ms) between two walks through the folder
 const AT_ONCE = 3; // books looked into at a time
 const PATIENCE = 90e3; // (ms) for one book
 const SAVE_EVERY = 200;
-const V = 1; // of what is kept about a book
+const V = 2; // of what is kept about a book
+const fits = (b) => b.v === V || (b.v === 1 && !!b.about && !b.about.epub); // (since 2 an e-book also says what it is about)
 // what a NAS and its computers leave lying about
 const JUNK = /^(?:[.@#~]|\$RECYCLE\.BIN$|System Volume Information$|__MACOSX$|lost\+found$)/i;
 const OTHERS = /\.(kfx|djvu|cbz|cbr|fb2)$/i;
@@ -29,6 +30,8 @@ export class BooksError extends Error {
 
 const bare = (name) => name.replace(/\.[^.]*$/, '').toLowerCase().normalize();
 const kindOf = (name) => KINDS.indexOf(name.replace(/^.*\./, '').toLowerCase());
+/** A short mark that goes with what a book is about, so that it is asked for once. */
+const markOf = (a) => (a && a.blurb ? (a.mark ||= createHash('sha256').update(a.blurb).digest('hex').slice(0, 8)) : '');
 const idOf = (path) => createHash('sha256').update(path).digest('hex').slice(0, 16);
 
 /**
@@ -133,7 +136,7 @@ export class Books {
       const s = await lstat(join(this.dir, f.path)).catch(() => null);
       if (!s) return;
       const was = this.known.get(f.path);
-      const same = was && was.v === V && !(retry && was.bad) && was.size === s.size && was.mtime === Math.floor(s.mtimeMs);
+      const same = was && fits(was) && !(retry && was.bad) && was.size === s.size && was.mtime === Math.floor(s.mtimeMs);
       const b = { ...f, size: s.size, mtime: Math.floor(s.mtimeMs), ...(same && { v: V, about: was.about, bad: was.bad }) };
       if (f.opf) {
         if (!opfs.has(f.opf)) opfs.set(f.opf, readFile(join(this.dir, f.opf), 'utf8').then(readOpf, () => null));
@@ -179,9 +182,11 @@ export class Books {
       if (!b.about) continue;
       const { title, author, sort, epub, pages, aspect, pageW, pageH, print } = b.about;
       const c = b.calibre || {};
+      const series = b.calibre ? c.series : b.about.series; // (Calibre's word counts, also where it says nothing)
+      const said = markOf(c) || markOf(b.about);
       const id = idOf(b.path);
       this.byId.set(id, b);
-      list.push({ id, file: b.name, dir: b.dir, title: c.title || title, author: c.author || author, ...((c.sort || sort) && { sort: c.sort || sort }), ...(epub && { epub }), pages, aspect, pageW, pageH, size: b.size, print: `${print}:${b.size}` });
+      list.push({ id, file: b.name, dir: b.dir, title: c.title || title, author: c.author || author, ...((c.sort || sort) && { sort: c.sort || sort }), ...(series && { series }), ...(said && { said }), ...(epub && { epub }), pages, aspect, pageW, pageH, size: b.size, print: `${print}:${b.size}` });
     }
     this.list = list;
     this.stamp++;
@@ -192,6 +197,13 @@ export class Books {
     const b = this.byId.get(id);
     if (!b) throw new BooksError('No such book', 404);
     return { path: join(this.dir, b.path), size: b.size, epub: !!b.about.epub };
+  }
+
+  /** What it is about. */
+  about(id) {
+    const b = this.byId.get(id);
+    if (!b) throw new BooksError('No such book', 404);
+    return { blurb: (b.calibre && b.calibre.blurb) || b.about.blurb || '' };
   }
 
   async recall() {

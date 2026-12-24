@@ -54,6 +54,13 @@ export const nasUrl = (meta) => new URL(`nas/file/${meta.nas.id}`, location.href
 /** The picture an EPUB or a Kindle book has for its cover. */
 export const nasCover = (meta) => new URL(`nas/cover/${meta.nas.id}`, location.href).href;
 
+/** What it is about, as the folder has it. */
+export async function askAbout(meta) {
+  const res = await fetch(new URL(`nas/about/${meta.nas.id}`, location.href).href, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()).blurb || '';
+}
+
 /** Its file, whole. `step` (0 … 1) as it comes in. */
 export async function fetchFromNas(meta, step = () => {}) {
   const res = await fetch(nasUrl(meta), { cache: 'no-store' }).catch(() => {
@@ -117,17 +124,31 @@ export function nasNames(meta, book) {
   return changed;
 }
 
+/** The place in a series it has in the folder, and which text goes with it (nas.said; nas.read: the one that is here). */
+function nasAbout(meta, book) {
+  const { nas } = meta;
+  const [a, b] = [meta.series, book.series];
+  const other = b ? !a || a.name !== b.name || a.index !== b.index : !!(a && nas.series);
+  if (other && b) (meta.series = b), (nas.series = true);
+  else if (other) delete meta.series, delete nas.series;
+  const text = (nas.said || '') !== (book.said || '');
+  if (text) nas.said = book.said;
+  if (!book.said && nas.read) delete meta.blurb, delete nas.read;
+  return { other, text };
+}
+
 /**
  * What is different between the folder and the books here. Changes `metas` in place where a book is only called or lies
  * somewhere else.
  *   fresh   books that aren't here yet
  *   placed  [{ meta, book }] those that lie in another folder now, or were here already from elsewhere
  *   changed metas whose file is another one now, and that you never opened
+ *   series  metas that got another place in a series
  *   renamed, touched   metas: with another name; everything that wants saving
  *   lost    metas that are gone from the folder and that you never opened
  */
 export function compareNas(metas, lib, gone = []) {
-  const out = { fresh: [], placed: [], changed: [], renamed: [], touched: [], lost: [] };
+  const out = { fresh: [], placed: [], changed: [], series: [], renamed: [], touched: [], lost: [] };
   const left = new Set(gone);
   const inFolder = new Map(lib.books.map((b) => [b.id, b]));
   const byId = new Map(metas.filter((m) => m.nas).map((m) => [m.nas.id, m]));
@@ -143,7 +164,9 @@ export function compareNas(metas, lib, gone = []) {
         Object.assign(mine, shapeOf(book));
         out.changed.push(mine);
       }
-      if (names || other) out.touched.push(mine);
+      const about = nasAbout(mine, book);
+      if (about.other) out.series.push(mine);
+      if (names || other || about.other || about.text) out.touched.push(mine);
       continue;
     }
     if (left.has(book.id)) continue;
@@ -152,7 +175,8 @@ export function compareNas(metas, lib, gone = []) {
       // the same PDF twice in the folder: one is enough
       if (same.nas && (inFolder.has(same.nas.id) || same.fresh)) continue;
       const moved = !!same.nas;
-      same.nas = { id: book.id, title: moved ? same.nas.title : book.title, author: moved ? same.nas.author : book.author };
+      same.nas = { ...same.nas, id: book.id, title: moved ? same.nas.title : book.title, author: moved ? same.nas.author : book.author };
+      if (nasAbout(same, book).other) out.series.push(same);
       out.touched.push(same);
       if (moved && nasNames(same, book)) out.renamed.push(same);
       if (moved || !same.shelf) out.placed.push({ meta: same, book });

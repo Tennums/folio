@@ -582,7 +582,7 @@ export function makeBookMaterials(look, tex, shared, d, paper) {
   const gates = makeGates();
   const face = [d.Wc, d.Hc];
   const cover = makeSkin({ binding: kind, color, face, stamped: true, wear: true, part: 0, gates });
-  const back = makeSkin({ binding: kind, color, face, wear: true, part: 1, gates });
+  const back = makeSkin({ binding: kind, color, face, stamped: true, wear: true, part: 1, gates });
   const inner = makeSkin({ binding: kind, color, face, gates });
   const edges = makeSkin({ binding: kind, color, face: [3, d.Hc], part: 3, gates });
   // the boards' edges are often seen exactly edge-on: depth on such a sliver is ill-conditioned and would poke a
@@ -627,8 +627,8 @@ export function restyleBookMaterials(mats, look, plain) {
   const kind = bindingKind(look);
   const cloth = new THREE.Color(look.cloth);
   for (const k of ['cover', 'back', 'endpaper', 'cloth', 'spine']) setBindingKind(mats[k], kind);
-  for (const k of ['back', 'endpaper', 'cloth']) mats[k].color.copy(cloth);
-  if (plain) mats.cover.color.copy(cloth);
+  for (const k of ['endpaper', 'cloth']) mats[k].color.copy(cloth);
+  if (plain) for (const k of ['cover', 'back']) mats[k].color.copy(cloth);
   for (const k of ['cover', 'back', 'cloth', 'spine']) mats[k].uniforms.dye.value.copy(cloth);
   setBindingArt(mats.headband, headbandTexture(cloth));
 }

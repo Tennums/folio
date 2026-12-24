@@ -19,7 +19,7 @@ import { makeBackup, openBackup, restoreBackup } from './backup.js';
 import { importFiles, exportAnnotated, folderShelves, filesFromDrop, knownCover } from './library.js';
 import { EPUB_V, openEbook, typeset } from './typeset.js';
 import { dontFetch, loadLink, placeBooks, readLibrary, remoteFile, saveLink, takeNames, takeSource } from './zotero.js';
-import { askNas, byFolder, compareNas, fetchFromNas, leaveOnNas, loadNas, nasCover, nasUrl, placeNas, readNas, saveNas, shapeOf } from './nas.js';
+import { askAbout, askNas, byFolder, compareNas, fetchFromNas, leaveOnNas, loadNas, nasCover, nasUrl, placeNas, readNas, saveNas, shapeOf } from './nas.js';
 import { fromFor, fromOf, relay } from './leaves.js';
 import { canvasToBlob, openPdf, openRemotePdf, readMeta, readOutline, renderPageToCanvas, samplePages, TONE_V } from './pdfdoc.js';
 import { COVER_V, coverCut, judgeCover } from './cover.js';
@@ -28,12 +28,15 @@ import { chooseLook, hexToRgb, luminance } from './textures.js';
 import { PaperMaps } from './papermaps.js';
 import { fromType, reliefOf, resolvePaper, loadLibraryPaper, saveLibraryPaper, loadLivingWear, saveLivingWear, loadStrongThrough, saveStrongThrough } from './paper.js';
 import { clamp, lerp } from './anim.js';
+import { nameIt } from './icons.js';
 
 const DEG = Math.PI / 180;
 const ZOTERO_REST = 10 * 60e3; // (ms) between two looks at what is new in Zotero
 const NAS_REST = 5 * 60e3; // … at the folder on the NAS
 const NAS_SOON = 6e3; // … while its books are still being looked into
 const FOV = 18;
+const _corner = new THREE.Vector3();
+const _v = new THREE.Vector3();
 
 /** Two colours the same but for rounding? */
 const near = (a, b) => hexToRgb(a).every((v, i) => Math.abs(v - hexToRgb(b)[i]) <= 8);
@@ -766,6 +769,63 @@ class App {
     this.hall.restyle();
   }
 
+  /** Turn the book in front round: on its back stands what it is about. */
+  turnBook() {
+    const e = this.shelf.entries[this.shelf.selected];
+    if (this.reader.isOpen || this.hall.on || !e || !e.meta.blurb) return;
+    this.clearPeek();
+    this.shelf.turnOver();
+    this.syncTurn();
+  }
+
+  /** The button on the corner of the book in front, if there is something on its back. */
+  syncTurn() {
+    const e = !this.reader.active && !this.reader.isOpen && !this.hall.on ? this.shelf.atRest : null;
+    const b = (this.turnBtn ||= document.getElementById('turn-btn'));
+    if (e && e !== this.rested) this.readBack(e.meta);
+    this.rested = e;
+    const on = !!(e && e.meta.blurb);
+    if (on) {
+      const { closedW, Hc, T } = e.d;
+      this.camera.updateMatrixWorld();
+      e.slot.getWorldPosition(_corner);
+      _corner.add(_v.set(closedW, -Hc, T).multiplyScalar(SHELF_SCALE / 2)).project(this.camera);
+      const at = `translate(${Math.round(((_corner.x + 1) / 2) * this.width - 32)}px, ${Math.round(((1 - _corner.y) / 2) * this.height - 32)}px)`;
+      if (b.style.transform !== at) b.style.transform = at;
+      const back = this.shelf.turned === e;
+      if (b.getAttribute('aria-pressed') !== String(back)) {
+        b.setAttribute('aria-pressed', String(back));
+        nameIt(b, back ? 'Turn it to the front' : 'Read the back');
+      }
+    }
+    if (b.hidden === on) b.hidden = !on;
+  }
+
+  /** What a book from the NAS is about, fetched the first time you stand before it. True if that is new here. */
+  async readBack(meta) {
+    const { nas } = meta;
+    if (!nas || !nas.said || nas.read === nas.said) return false;
+    this.askedBacks ||= new Map();
+    if (performance.now() - (this.askedBacks.get(meta.id) ?? -1e9) < 60e3) return false;
+    this.askedBacks.set(meta.id, performance.now());
+    try {
+      const { said } = nas;
+      const blurb = await askAbout(meta);
+      const cur = this.metas.find((m) => m.id === meta.id);
+      if (!cur || !cur.nas) return false;
+      cur.nas.read = said;
+      if (blurb) cur.blurb = blurb;
+      const e = this.shelf.all.get(cur.id);
+      if (e) this.shelf.releaseBack(e);
+      this.invalidate();
+      await store.putBook(cur);
+      return true;
+    } catch (err) {
+      console.warn('about', meta.title, err); // (away from home, say)
+      return false;
+    }
+  }
+
   selectBook(id) {
     if (this.reader.isOpen) return;
     if (this.hall.on) {
@@ -855,7 +915,7 @@ class App {
     if (!e) return;
     this.ui.closePanel();
     if (this.unset(e.meta)) return;
-    if (Math.abs(this.shelf.p - this.shelf.selected) > 0.02 || Math.abs(e.yaw) > 0.05) {
+    if (this.shelf.turned || Math.abs(this.shelf.p - this.shelf.selected) > 0.02 || Math.abs(e.yaw) > 0.05) {
       // let the book finish turning face-out first
       this.pending = { id: e.meta.id };
       this.shelf.select(this.shelf.selected);
@@ -1388,12 +1448,13 @@ class App {
         title: book.title,
         author: book.author,
         ...shapeOf(book),
+        ...(book.series && { series: book.series }),
         addedAt: now + i,
         openedAt: 0,
         spread: 0,
         bookmarks: [],
         look: chooseLook(id, book.title, null),
-        nas: { id: book.id, title: book.title, author: book.author },
+        nas: { id: book.id, title: book.title, author: book.author, ...(book.series && { series: true }), ...(book.said && { said: book.said }) },
         away: true,
         ...(order != null && { order: order++ }),
       };
@@ -1414,7 +1475,7 @@ class App {
       this.group = 'shelves';
       setPref('group', this.group);
     }
-    if (added.length || diff.lost.length || diff.placed.length || diff.changed.length) {
+    if (added.length || diff.lost.length || diff.placed.length || diff.changed.length || diff.series.length) {
       this.ui.setCount(this.metas.length);
       if (this.reader.isOpen) this.libraryDirty = true;
       else {
@@ -1428,7 +1489,7 @@ class App {
     const all = lib.books.length + lib.left;
     if (lib.left) this.ui.toast(`Looking through the NAS: ${lib.books.length} of ${all}`, NAS_SOON + 4e3, lib.books.length / all);
     else if (asked) {
-      const said = [[added, 'new'], [diff.placed, 'moved'], [diff.changed, 'changed'], [diff.renamed, 'renamed'], [diff.lost, 'gone']].filter(([l]) => l.length).map(([l, w]) => `${l.length} ${w}`);
+      const said = [[added, 'new'], [diff.placed, 'moved'], [diff.changed, 'changed'], [diff.renamed, 'renamed'], [diff.series, 'with another place in a series'], [diff.lost, 'gone']].filter(([l]) => l.length).map(([l, w]) => `${l.length} ${w}`);
       if (!said.length && lib.books.length) said.push('nothing has changed');
       if (lib.unread) said.push(`${lib.unread} can’t be read`);
       this.ui.toast(lib.error || (lib.busy ? 'Still looking through the NAS: what is new comes in by itself' : said.length ? `On the NAS: ${said.join(', ')}` : 'There are no PDFs or e-books in the folder on the NAS'), lib.error ? 6000 : 4500);
@@ -1925,7 +1986,8 @@ class App {
       return;
     }
     const i = this.shelf.entryIndex(hit.entry);
-    if (i === this.shelf.selected && Math.abs(hit.entry.yaw) < 0.3) this.openSelected();
+    if (hit.entry === this.shelf.turned) this.turnBook();
+    else if (i === this.shelf.selected && Math.abs(hit.entry.yaw) < 0.3) this.openSelected();
     else this.shelf.select(i);
   }
 
@@ -2033,7 +2095,8 @@ class App {
     switch (e.key) {
       case 'Escape':
       case '-':
-        this.enterHall();
+        if (this.shelf.turned) this.turnBook();
+        else this.enterHall();
         break;
       case 'ArrowRight':
         this.shelf.step(1);
@@ -2054,6 +2117,9 @@ class App {
       case ' ':
         this.openSelected();
         e.preventDefault();
+        break;
+      case 't':
+        this.turnBook();
         break;
       case 'd':
         this.ui.openDetails(this.currentMeta());
@@ -2093,6 +2159,7 @@ class App {
       this.palette.update(dt, this.lighting.evening);
     }
     this.stepping = false;
+    this.syncTurn();
     this.invalidate();
   }
 
@@ -2135,6 +2202,7 @@ class App {
 
     if (!this.hall.on && this.titles.update(dt, this.shelf.p)) busy = true;
     if (this.peek) this.placePeek();
+    this.syncTurn();
 
     // camera: zoom/pan while reading
     const cam = this.camera;

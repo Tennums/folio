@@ -81,6 +81,8 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
       const meta = {
         id,
         ...names,
+        ...(epub && epub.series && { series: epub.series }),
+        ...(epub && epub.blurb && { blurb: epub.blurb }),
         pages: m.pages,
         aspect: m.aspect,
         pageW: m.pageW,

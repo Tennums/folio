@@ -8,12 +8,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { compareNas, nasNames, placeNas } from '../js/nas.js';
-import { readOpf } from '../js/epub.js';
+import { blurbOf, readOpf } from '../js/epub.js';
 import { Books, walk } from '../server/books.mjs';
 
 // (in the browser the page's import map says where three.js is)
 registerHooks({ resolve: (name, context, next) => next(name === 'three' ? new URL('../vendor/three/three.module.min.js', import.meta.url).href : name, context) });
-const { onPlanks } = await import('../js/arrange.js');
+const { onPlanks, sortBooks } = await import('../js/arrange.js');
 
 const book = (id, dir = [], more = {}) => ({ id, dir, file: `${id}.pdf`, title: id, author: '', pages: 100, aspect: 1.4, pageW: 400, pageH: 560, size: 1000, print: `p-${id}`, ...more });
 const here = (id, more = {}) => ({ id: `here-${id}`, title: id, author: '', fingerprint: `p-${id}`, away: true, nas: { id, title: id, author: '' }, ...more });
@@ -172,4 +172,57 @@ test('over HTTP: the list, a book, a part of it, and nothing outside the folder'
   } finally {
     server.kill();
   }
+});
+
+test('a series and what a book is about, as Calibre has them', () => {
+  const opf = `<dc:title>Twee</dc:title><dc:creator>A</dc:creator><dc:description>&lt;div&gt;&lt;p&gt;Eerste &amp;amp; &lt;i&gt;laatste&lt;/i&gt;.&lt;/p&gt;&lt;p&gt;Einde&amp;nbsp;&amp;mdash; echt&lt;/p&gt;&lt;/div&gt;</dc:description>
+    <meta name="calibre:series" content="Reis &amp; terug"/><meta name="calibre:series_index" content="2.5"/>`;
+  const b = readOpf(opf);
+  assert.deepEqual(b.series, { name: 'Reis & terug', index: 2.5 });
+  assert.equal(b.blurb, 'Eerste & laatste.\nEinde — echt');
+  assert.deepEqual(readOpf('<dc:title>T</dc:title><meta property="belongs-to-collection" id="c">Set</meta><meta refines="#c" property="group-position">3</meta>').series, { name: 'Set', index: 3 });
+  assert.equal(blurbOf('gewoon tekst<br/>en meer'), 'gewoon tekst\nen meer');
+  assert.ok(blurbOf(`<p>${'woord '.repeat(9000)}</p>`).length <= 6001);
+  assert.equal(blurbOf('<p> </p>'), '');
+});
+
+test('a series stands together, in its own order', () => {
+  const m = (title, author, addedAt, name, index) => ({ id: title, title, author, addedAt, ...(name && { series: { name, index } }) });
+  const list = [m('Zilver', 'B', 9, 'Reeks', 1), m('Appel', 'B', 1, 'Reeks', 3), m('Maan', 'B', 5, 'Reeks', 2), m('Boom', 'A', 4), m('Los', 'B', 6), m('Extra', 'B', 2, 'Reeks', null)];
+  const ids = (...a) => sortBooks(list, ...a).map((x) => x.title);
+  assert.deepEqual(ids('title'), ['Zilver', 'Maan', 'Appel', 'Extra', 'Boom', 'Los']);
+  assert.deepEqual(ids('title', true), ['Zilver', 'Maan', 'Appel', 'Extra', 'Los', 'Boom']);
+  assert.deepEqual(ids('author'), ['Boom', 'Zilver', 'Maan', 'Appel', 'Extra', 'Los']);
+  assert.deepEqual(new Set(ids('size')), new Set(list.map((x) => x.title)));
+  assert.equal(list[0].title, 'Zilver');
+});
+
+test('a series or a text that changes in the folder', () => {
+  const s = { name: 'R', index: 1 };
+  const metas = [here('a'), here('b', { series: s, blurb: 'oud', nas: { id: 'b', title: 'b', author: '', series: true, said: '1', read: '1' } }), here('c', { series: s })];
+  const l = lib([book('a', [], { series: s, said: '7' }), book('b'), book('c')]);
+  const d = compareNas(metas, l);
+  assert.deepEqual(d.series.map((x) => x.title), ['a', 'b']);
+  assert.deepEqual(d.touched.map((x) => x.title), ['a', 'b']);
+  assert.deepEqual([metas[0].series, metas[0].nas.said, metas[1].series, metas[1].blurb, metas[2].series], [s, '7', undefined, undefined, s]);
+  assert.equal(compareNas(metas, l).touched.length, 0);
+});
+
+test('the folder says what a book is about', async () => {
+  const opf = (n, text) => `<package><metadata><dc:title>Deel ${n}</dc:title><dc:creator>Jan</dc:creator><dc:description>${text}</dc:description><meta name="calibre:series" content="Reeks"/><meta name="calibre:series_index" content="${n}"/></metadata></package>`;
+  const root = await folder({ 'Jan/Deel 1 (1)/a.pdf': pdf('x'), 'Jan/Deel 1 (1)/metadata.opf': opf(1, 'Waarover'), 'los.pdf': pdf('Los') });
+  const books = new Books({ dir: root });
+  const read = async () => {
+    await books.refresh();
+    return books.library().books;
+  };
+  const one = (await read()).find((b) => b.title === 'Deel 1');
+  assert.deepEqual(one.series, { name: 'Reeks', index: 1 });
+  assert.deepEqual(books.about(one.id), { blurb: 'Waarover' });
+  assert.equal((await read()).find((b) => b.title === 'Los').said, undefined);
+  assert.throws(() => books.about('0'.repeat(16)), /No such book/);
+  await writeFile(join(root, 'Jan/Deel 1 (1)/metadata.opf'), opf(4, 'Anders'));
+  const two = (await read()).find((b) => b.id === one.id);
+  assert.equal(two.series.index, 4);
+  assert.notEqual(two.said, one.said);
 });
