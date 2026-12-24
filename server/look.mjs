@@ -1,6 +1,6 @@
 // Looks into one book at a time for books.mjs: its title, author, number of pages and their shape, by the same rules as the
-// app itself (js/pdfdoc.js, js/epub.js). Only the parts of the file that say so are read. An EPUB has no pages until the app
-// sets it in type: about how many there will be.
+// app itself (js/pdfdoc.js, js/ebook.js). Only the parts of the file that say so are read. An EPUB or a Kindle book has no
+// pages until the app sets it in type: about how many there will be.
 
 import { openAsBlob } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -12,7 +12,8 @@ const { warn } = console;
 console.warn = console.log = () => {};
 const { getDocument, PDFDataRangeTransport } = await import('../vendor/pdfjs/pdf.min.mjs');
 const { prettyFileName, readMeta } = await import('../js/pdfdoc.js');
-const { estimate, openEpub, PAGE } = await import('../js/epub.js');
+const { EBOOK, openEbook } = await import('../js/ebook.js');
+const { estimate, PAGE } = await import('../js/epub.js');
 console.warn = warn;
 
 class FromDisk extends PDFDataRangeTransport {
@@ -59,8 +60,8 @@ async function look(path, name) {
   }
 }
 
-async function lookEpub(path, name) {
-  const book = await openEpub(await openAsBlob(path));
+async function lookEbook(path, name) {
+  const book = await openEbook(await openAsBlob(path));
   const { pages, width } = await estimate(book);
   const { title, author, sort, print } = book;
   return { title: title || prettyFileName(name), author, ...(sort && { sort }), pages, aspect: width / PAGE.h, pageW: width, pageH: PAGE.h, print, epub: 1 };
@@ -68,7 +69,7 @@ async function lookEpub(path, name) {
 
 parentPort.on('message', async ({ i, path, name }) => {
   try {
-    parentPort.postMessage({ i, ...(await (/\.epub$/i.test(name) ? lookEpub : look)(path, name)) });
+    parentPort.postMessage({ i, ...(await (EBOOK.test(name) ? lookEbook : look)(path, name)) });
   } catch (err) {
     parentPort.postMessage({ i, error: err.message || String(err) });
   }

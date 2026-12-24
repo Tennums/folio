@@ -1,4 +1,4 @@
-// Zotero, read only: which PDFs and EPUBs are in the library, what Zotero knows about them, and the PDFs themselves.
+// Zotero, read only: which PDFs, EPUBs and Kindle books are in the library, what Zotero knows about them, and the PDFs themselves.
 // The API key stays here; the browser never sees it.
 
 import { createReadStream } from 'node:fs';
@@ -64,9 +64,9 @@ export function sourceOf(d) {
   return Object.fromEntries(Object.entries(about).filter(([, v]) => v));
 }
 
-const BOOK = /\.(pdf|epub)$/i;
-const isEpub = (d) => d.contentType === 'application/epub+zip' || /\.epub$/i.test(d.filename || '');
-const isBook = (d) => d.itemType === 'attachment' && (d.contentType === 'application/pdf' || BOOK.test(d.filename || '') || isEpub(d));
+const BOOK = /\.(pdf|epub|mobi|azw3?)$/i;
+const kindOf = (d) => (BOOK.exec(d.filename || '') || ['', /epub/i.test(d.contentType) ? 'epub' : /mobipocket/i.test(d.contentType) ? 'mobi' : 'pdf'])[1].toLowerCase();
+const isBook = (d) => d.itemType === 'attachment' && (d.contentType === 'application/pdf' || BOOK.test(d.filename || '') || kindOf(d) !== 'pdf');
 
 /** All items and collections, as Zotero gives them → what Folio needs. */
 export function digest(items, collections) {
@@ -84,11 +84,11 @@ export function digest(items, collections) {
     const item = a.parentItem ? byKey.get(a.parentItem) : null;
     if (a.parentItem && !item) continue; // (its item is in the bin)
     let title = item ? titleOf(item) : '';
-    if (title && withOne.has(item.key)) title += ` (${plain(a.title).replace(BOOK, '') || (isEpub(a) ? 'EPUB' : 'PDF')})`; // a second file: an appendix, say
+    if (title && withOne.has(item.key)) title += ` (${plain(a.title).replace(BOOK, '') || kindOf(a).toUpperCase()})`; // a second file: an appendix, say
     if (item) withOne.add(item.key);
     books.push({
       key: a.key,
-      file: a.filename || `${a.key}.${isEpub(a) ? 'epub' : 'pdf'}`,
+      file: a.filename || `${a.key}.${kindOf(a)}`,
       title: title || null, // null: Zotero doesn't know, Folio reads the PDF itself
       people: item ? peopleOf(item) : [],
       about: item ? sourceOf(item) : null,

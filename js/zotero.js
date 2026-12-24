@@ -5,6 +5,8 @@
 // On a book: zotero { key (of the PDF), title, names (as Zotero last had them), at (its library, as Zotero's own links call
 // it), about { item, in, volume, issue, publisher, year } }, people [{ family, given }]
 
+import { typeOf } from './ebook.js';
+
 const KEPT = 'folio.zotero';
 export const LOOSE = '-'; // what is in no collection
 
@@ -163,7 +165,7 @@ export function zoteroLink(meta) {
 export function remoteFile(book) {
   return {
     name: book.file,
-    type: /\.epub$/i.test(book.file) ? 'application/epub+zip' : 'application/pdf',
+    type: typeOf(book.file),
     size: 0,
     book,
     async fetch() {

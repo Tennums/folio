@@ -105,10 +105,10 @@ test('what Calibre wrote', () => {
 });
 
 test('through the folder: what a NAS leaves lying about is passed over', async () => {
-  const root = await folder({ 'Law/a.PDF': '', 'Law/@eaDir/a.pdf/thumb.pdf': '', '#recycle/b.pdf': '', '.hidden/c.pdf': '', '._a.pdf': '', 'd.epub': '', 'e.mobi': '', 'e.pdf': '', 'e.epub': '', 'notes.txt': '', 'Verne/Reis (12)/r.pdf': '', 'Verne/Reis (12)/metadata.opf': '' });
+  const root = await folder({ 'Law/a.PDF': '', 'Law/@eaDir/a.pdf/thumb.pdf': '', '#recycle/b.pdf': '', '.hidden/c.pdf': '', '._a.pdf': '', 'd.epub': '', 'e.mobi': '', 'e.pdf': '', 'e.epub': '', 'f.mobi': '', 'f.AZW3': '', 'g.mobi': '', 'g.epub': '', 'h.azw': '', 'k.djvu': '', 'notes.txt': '', 'Verne/Reis (12)/r.pdf': '', 'Verne/Reis (12)/metadata.opf': '' });
   await symlink(root, join(root, 'round'));
   const w = await walk(root);
-  assert.deepEqual(w.files.map((f) => [f.name, f.dir]).sort(), [['a.PDF', ['Law']], ['d.epub', []], ['e.pdf', []], ['r.pdf', ['Verne']]]);
+  assert.deepEqual(w.files.map((f) => [f.name, f.dir]).sort(), [['a.PDF', ['Law']], ['d.epub', []], ['e.pdf', []], ['f.AZW3', []], ['g.epub', []], ['h.azw', []], ['r.pdf', ['Verne']]]);
   assert.equal(w.others, 1);
 });
 

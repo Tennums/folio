@@ -1,5 +1,5 @@
-// A folder of PDFs and EPUBs (a NAS, say), read only: which books are in it, what they are called and how thick they are, and the
-// books themselves. Folder names stay as they are: Folio makes bookcases of them (js/nas.js).
+// A folder of PDFs, EPUBs and Kindle books (a NAS, say), read only: which books are in it, what they are called and how thick
+// they are, and the books themselves. Folder names stay as they are: Folio makes bookcases of them (js/nas.js).
 //
 // Looking into thousands of books over a network takes minutes, so it is done once, in the background and in a thread of
 // its own (look.mjs), and what was found is kept in a file. Until a book has been looked into, it isn't in the list.
@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { KINDS } from '../js/ebook.js';
 import { readOpf } from '../js/epub.js';
 
 const REST = 5 * 60e3; // (ms) between two walks through the folder
@@ -17,7 +18,7 @@ const SAVE_EVERY = 200;
 const V = 1; // of what is kept about a book
 // what a NAS and its computers leave lying about
 const JUNK = /^(?:[.@#~]|\$RECYCLE\.BIN$|System Volume Information$|__MACOSX$|lost\+found$)/i;
-const OTHERS = /\.(mobi|azw3?|djvu|cbz|cbr|fb2)$/i;
+const OTHERS = /\.(kfx|djvu|cbz|cbr|fb2)$/i;
 
 export class BooksError extends Error {
   constructor(message, status = 502) {
@@ -27,11 +28,12 @@ export class BooksError extends Error {
 }
 
 const bare = (name) => name.replace(/\.[^.]*$/, '').toLowerCase().normalize();
+const kindOf = (name) => KINDS.indexOf(name.replace(/^.*\./, '').toLowerCase());
 const idOf = (path) => createHash('sha256').update(path).digest('hex').slice(0, 16);
 
 /**
- * Every PDF and EPUB under a folder: { files: [{ path, name, dir: [folders], opf? }], others: books of another kind, shut: folders that may
- * not be read }. Of a book that lies there as both, only the PDF: its pages are as they were printed.
+ * Every PDF, EPUB and Kindle book under a folder: { files: [{ path, name, dir: [folders], opf? }], others: books of another
+ * kind, shut: folders that may not be read }. Of a book that lies there in several kinds, only the best to read (KINDS).
  */
 export async function walk(root) {
   const out = { files: [], others: 0, shut: 0 };
@@ -45,15 +47,19 @@ export async function walk(root) {
       return;
     }
     const opf = list.some((e) => e.isFile() && e.name === 'metadata.opf') ? join(dir, 'metadata.opf') : null;
-    const pdfs = new Set(list.filter((e) => /\.pdf$/i.test(e.name)).map((e) => bare(e.name)));
+    const best = new Map();
+    for (const e of list) {
+      const kind = e.isFile() && !JUNK.test(e.name) ? kindOf(e.name) : -1;
+      if (kind >= 0) best.set(bare(e.name), Math.min(kind, best.get(bare(e.name)) ?? kind));
+    }
     for (const e of list) {
       if (JUNK.test(e.name)) continue;
       const path = join(dir, e.name);
       // (links are not followed: they may lead out of the folder, or round in a circle)
       if (e.isDirectory()) await into(path, [...parts, e.name]);
       else if (!e.isFile()) continue;
-      else if (/\.epub$/i.test(e.name) && pdfs.has(bare(e.name))) continue;
-      else if (/\.(pdf|epub)$/i.test(e.name)) out.files.push({ path, name: e.name, dir: opf && parts.length ? parts.slice(0, -1) : parts, opf });
+      else if (kindOf(e.name) > best.get(bare(e.name))) continue;
+      else if (kindOf(e.name) >= 0) out.files.push({ path, name: e.name, dir: opf && parts.length ? parts.slice(0, -1) : parts, opf });
       else if (OTHERS.test(e.name)) out.others++;
     }
   };
@@ -145,7 +151,7 @@ export class Books {
     this.publish();
     fresh.sort((a, b) => a.path.localeCompare(b.path));
     if (!fresh.length) return;
-    console.log(`Books: ${files.length} PDFs and EPUBs, ${fresh.length} to look into`);
+    console.log(`Books: ${files.length} books, ${fresh.length} to look into`);
     this.todo = fresh.length;
     let done = 0;
     await lookInto(fresh.map((b) => join(this.dir, b.path)), async (i, res) => {

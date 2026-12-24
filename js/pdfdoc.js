@@ -44,7 +44,7 @@ export async function readMeta(doc, fileName) {
   author = clean(author).replace(/^(anonymous|unknown|user|admin|administrator|owner)$/i, ''); // (a computer's name for its user)
   // Titles like "Microsoft Word - foo.docx" or file paths are useless — prefer the file name.
   // "Author - Title.pdf" is a common naming scheme
-  const base = (fileName || '').replace(/\.(pdf|epub)$/i, '').replace(/_/g, ' ').trim();
+  const base = (fileName || '').replace(/\.(pdf|epub|mobi|azw3?)$/i, '').replace(/_/g, ' ').trim();
   const named = base.match(/^(.{2,60}?)\s+[-–—]\s+(.{2,})$/);
   const looksLikeFile = /\.(docx?|pdf|tex|indd|pages|html?|txt|rtf|odt|md|qxd)$/i.test(title) || /^(microsoft word|untitled|document\d*$)/i.test(title);
   if (!title || looksLikeFile || title.length < 2) {
@@ -81,7 +81,7 @@ async function usualShape(doc) {
 export function prettyFileName(name = 'Untitled') {
   return (
     name
-      .replace(/\.(pdf|epub)$/i, '')
+      .replace(/\.(pdf|epub|mobi|azw3?)$/i, '')
       .replace(/[_]+/g, ' ')
       .replace(/\s*-\s*/g, ' – ')
       .replace(/\s+/g, ' ')
