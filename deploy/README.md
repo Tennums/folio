@@ -63,11 +63,13 @@ Gekoppelde bestanden (*linked files*) zitten niet in de Zotero-opslag en komen n
 ## Gebruiken
 
 **+ → From Zotero**, vink collecties aan, **Bring them in**. Elke collectie wordt een plank, de subcollecties worden
-secties. Daarna haalt Folio bij elke start op wat er in die collecties bijkwam.
+secties. Daarna haalt Folio op wat er in die collecties bijkomt: bij elke start, en om de tien minuten zolang het openstaat.
 
 - Titel en auteurs komen uit het Zotero-item, niet uit de PDF. Heeft een item geen auteur, dan neemt Folio de editors.
-- Verbeter je iets in Zotero, dan volgt Folio bij de volgende start. Een titel die je in Folio zelf aanpast, blijft
+- Verbeter je iets in Zotero, dan volgt Folio vanzelf. Een titel die je in Folio zelf aanpast, blijft
   staan tot dat veld in Zotero wijzigt.
+- Houd een woord ingedrukt en kies het aanhalingsteken om tekst met auteur, titel, uitgave en pagina te kopiëren. De
+  details van een boek hebben een link die het item in de Zotero-app opent, op een toestel waar die staat.
 - Een PDF zonder bovenliggend item heeft geen metadata in Zotero; Folio leest dan de PDF zelf.
 - Verwijderen in Zotero verwijdert niets in Folio, zodat je notities niet verdwijnen. Er wordt nooit iets naar Zotero
   geschreven.

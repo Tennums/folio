@@ -2,7 +2,8 @@
 // shelf each, and the titles and authors Zotero has for them. Nothing is ever written back, and a book that is gone from
 // Zotero stays here, with all you wrote in it.
 //
-// On a book: zotero { key (of the PDF), title, names (as Zotero last had them) }, people [{ family, given }]
+// On a book: zotero { key (of the PDF), title, names (as Zotero last had them), at (its library, as Zotero's own links call
+// it), about { item, in, volume, issue, publisher, year } }, people [{ family, given }]
 
 const KEPT = 'folio.zotero';
 export const LOOSE = '-'; // what is in no collection
@@ -112,7 +113,7 @@ export function takeNames(meta, book) {
   if (book.title == null) {
     // (a PDF on its own, without an item: Zotero knows no more than the file does)
     if (was.key === book.key) return false;
-    meta.zotero = { key: book.key };
+    meta.zotero = { ...was, key: book.key };
     return true;
   }
   const author = written(book.people);
@@ -124,8 +125,38 @@ export function takeNames(meta, book) {
     meta.author = author;
     meta.people = book.people;
   }
-  meta.zotero = { key: book.key, title: book.title, names };
+  meta.zotero = { ...was, key: book.key, title: book.title, names };
   return true;
+}
+
+/** … and what a reference to it needs besides, and where it stands in Zotero. True if anything is different now. */
+export function takeSource(meta, book, at) {
+  const { at: wasAt, about: was, ...rest } = meta.zotero;
+  if (wasAt === at && JSON.stringify(was || null) === JSON.stringify(book.about || null)) return false;
+  meta.zotero = { ...rest, at, ...(book.about ? { about: book.about } : {}) };
+  return true;
+}
+
+// ------------------------------------------------------------------ referring to a book
+/** Where it appeared: "Tijdschrift 12(3), Uitgever, 2019", as far as that is known. */
+export function appeared(meta) {
+  const a = (meta.zotero && meta.zotero.about) || {};
+  const number = `${a.volume || ''}${a.issue ? `(${a.issue})` : ''}`;
+  // (a book in a series has a volume too: without a journal's name before it, it says nothing)
+  return [a.in && [a.in, number].filter(Boolean).join(' '), a.publisher, a.year].filter(Boolean).join(', ');
+}
+
+/** A reference: its authors, its title, where it appeared, and the page. `page`: what it is called (text.Numbers). */
+export function reference(meta, page = null) {
+  // (in brackets: the page has no number printed on it, so it is the PDF's)
+  const own = page && /^\((\d+)\)$/.exec(page);
+  return [(meta.author || '').replace(/\s*;\s*/g, ', '), meta.title, appeared(meta), page && (own ? `PDF p. ${own[1]}` : `p. ${page}`)].filter(Boolean).join(', ');
+}
+
+/** The address that shows it in the Zotero app, or null. */
+export function zoteroLink(meta) {
+  const { key, at, about } = meta.zotero || {};
+  return at && key ? `zotero://select/${at}/items/${(about && about.item) || key}` : null;
 }
 
 /** A PDF in Zotero as importFiles takes a file: fetched only when its turn is near. */

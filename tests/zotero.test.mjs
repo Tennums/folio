@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
-import { collectionTree, placeBooks, takeNames } from '../js/zotero.js';
-import { Zotero, digest, peopleOf, titleOf } from '../server/zotero.mjs';
+import { collectionTree, placeBooks, reference, takeNames, takeSource, zoteroLink } from '../js/zotero.js';
+import { Zotero, digest, peopleOf, sourceOf, titleOf } from '../server/zotero.mjs';
 
 // (in the browser the page's import map says where three.js is)
 registerHooks({ resolve: (name, context, next) => next(name === 'three' ? new URL('../vendor/three/three.module.min.js', import.meta.url).href : name, context) });
@@ -120,4 +120,26 @@ test('after a change only what changed is read again', async (t) => {
   asked.length = 0;
   await z.library();
   assert.equal(asked.length, 1);
+});
+
+test('a reference, from what Zotero knows', () => {
+  assert.deepEqual(sourceOf({ key: 'I', date: '12 mei 2019', publicationTitle: '<i>RW</i>', volume: '82', issue: '3' }), { item: 'I', in: 'RW', volume: '82', issue: '3', year: '2019' });
+  assert.equal(sourceOf({ key: 'I', date: '2019-05-12' }).year, '2019');
+  assert.equal(sourceOf({ key: 'I', date: '12051934' }).year, undefined);
+  assert.equal(sourceOf({ key: 'I', date: 'z.d.' }).year, undefined);
+
+  const book = { key: 'PDF', title: 'Echt', people: [{ given: 'Jan', family: 'Claes' }, { given: 'An', family: 'Smets' }], about: { item: 'ITEM', in: 'RW', volume: '82', issue: '3', year: '2019' } };
+  const m = { title: '', author: '' };
+  takeNames(m, book);
+  assert.equal(takeSource(m, book, 'library'), true);
+  assert.equal(takeSource(m, book, 'library'), false);
+  assert.equal(reference(m, '46'), 'Jan Claes, An Smets, Echt, RW 82(3), 2019, p. 46');
+  assert.equal(reference(m, '(46)'), 'Jan Claes, An Smets, Echt, RW 82(3), 2019, PDF p. 46');
+  assert.equal(zoteroLink(m), 'zotero://select/library/items/ITEM');
+  takeNames(m, { ...book, title: 'Echt, 2de druk' }); // (what it had besides stays)
+  assert.equal(takeSource(m, book, 'groups/12'), true);
+  assert.equal(zoteroLink(m), 'zotero://select/groups/12/items/ITEM');
+
+  assert.equal(reference({ title: 'Los', author: '' }, 'xii'), 'Los, p. xii');
+  assert.equal(zoteroLink({ title: 'Los' }), null);
 });

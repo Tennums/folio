@@ -47,6 +47,23 @@ export function peopleOf(d) {
     .filter((p) => p.family);
 }
 
+/**
+ * What else a reference names: { item (its key), in (the journal or book it stands in), volume, issue, publisher, year }, as
+ * far as Zotero has them.
+ */
+export function sourceOf(d) {
+  const about = {
+    item: d.key,
+    in: plain(d.publicationTitle || d.bookTitle || d.proceedingsTitle || d.encyclopediaTitle || d.dictionaryTitle || d.websiteTitle || d.blogTitle || d.reporter || d.code),
+    volume: plain(d.volume || d.reporterVolume || d.codeVolume),
+    issue: plain(d.issue),
+    publisher: plain(d.publisher || d.university || d.institution || d.court),
+    // (a date is written in any way at all: "12 mei 2019", "2019-05-12", "ca. 1890")
+    year: (/(?<!\d)(?:1\d|20)\d\d(?!\d)/.exec(d.date || d.dateDecided || d.dateEnacted || d.issueDate || '') || [''])[0],
+  };
+  return Object.fromEntries(Object.entries(about).filter(([, v]) => v));
+}
+
 const isPdf = (d) => d.itemType === 'attachment' && (d.contentType === 'application/pdf' || /\.pdf$/i.test(d.filename || ''));
 
 /** All items and collections, as Zotero gives them → what Folio needs. */
@@ -72,6 +89,7 @@ export function digest(items, collections) {
       file: a.filename || `${a.key}.pdf`,
       title: title || null, // null: Zotero doesn't know, Folio reads the PDF itself
       people: item ? peopleOf(item) : [],
+      about: item ? sourceOf(item) : null,
       collections: (item || a).collections || [],
     });
   }
@@ -166,7 +184,7 @@ export class Zotero {
     // (the items' version is the one kept: a change made meanwhile is found next time)
     const { version, items } = this.kept ? await this.changed(at) : await this.everything(at);
     const collections = await this.all(`${at}/collections`);
-    this.kept = { version, items, data: digest([...items.values()], collections.list) };
+    this.kept = { version, items, data: { ...digest([...items.values()], collections.list), at: this.group ? `groups/${this.group}` : 'library' } };
     return this.kept.data;
   }
 
