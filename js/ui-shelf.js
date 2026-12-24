@@ -66,7 +66,7 @@ export class ShelfUI {
       .map((c) => `<li><label class="d${Math.min(3, c.depth)}"><input type="checkbox" value="${esc(c.key)}"${follow.includes(c.key) ? ' checked' : ''}><span class="tick" aria-hidden="true">${ICON.check}</span><span class="w">${esc(c.name)}</span><span class="n">${c.books}</span></label></li>`)
       .join('')}</ul></section>
       <section class="line"><button type="button" class="btn" data-act="all">All</button><button type="button" class="btn main" data-act="bring">Bring them in</button></section>
-      <p class="quiet">A shelf for each, with what is under it as sections. What you add to them in Zotero comes in when Folio starts.${lib.linked ? ` ${lib.linked} linked file${lib.linked === 1 ? ' is' : 's are'} not in Zotero’s storage and can’t come along.` : ''}</p>`;
+      <p class="quiet">A shelf for each, with what is under it as sections. What you add to them in Zotero comes in by itself.${lib.linked ? ` ${lib.linked} linked file${lib.linked === 1 ? ' is' : 's are'} not in Zotero’s storage and can’t come along.` : ''}</p>`;
     const boxes = [...body.querySelectorAll('[type="checkbox"]')];
     // everything: a shelf for each collection at the top
     body.querySelector('[data-act="all"]').addEventListener('click', () => boxes.forEach((b, i) => (b.checked = tree[i].depth === 0)));

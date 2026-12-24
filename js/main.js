@@ -16,7 +16,7 @@ import { Loupe } from './loupe.js';
 import * as store from './store.js';
 import { makeBackup, openBackup, restoreBackup } from './backup.js';
 import { importFiles, exportAnnotated, folderShelves, filesFromDrop } from './library.js';
-import { dontFetch, loadLink, placeBooks, readLibrary, remoteFile, saveLink, takeNames } from './zotero.js';
+import { dontFetch, loadLink, placeBooks, readLibrary, remoteFile, saveLink, takeNames, takeSource } from './zotero.js';
 import { fromFor, fromOf, relay } from './leaves.js';
 import { openPdf, renderPageToCanvas, samplePages, TONE_V } from './pdfdoc.js';
 import { COVER_V, coverCut, judgeCover } from './cover.js';
@@ -27,6 +27,7 @@ import { fromType, reliefOf, resolvePaper, loadLibraryPaper, saveLibraryPaper, l
 import { clamp, lerp } from './anim.js';
 
 const DEG = Math.PI / 180;
+const ZOTERO_REST = 10 * 60e3; // (ms) between two looks at what is new in Zotero
 const FOV = 18;
 
 /** Two colours the same but for rounding? */
@@ -142,6 +143,7 @@ class App {
     this.ui.syncLight(this.lighting);
     store.persist();
     this.findZotero();
+    this.watchZotero();
     requestAnimationFrame((t) => this.frame(t));
     setTimeout(() => this.reader.warm(), 1500); // the open book's parts and shaders, before the first one opens
   }
@@ -1079,7 +1081,7 @@ class App {
       else this.ui.hideToast();
       clearTimeout(this.importT);
       this.importT = 0;
-      if (reading) this.libraryDirty = true;
+      if (reading || this.reader.isOpen) this.libraryDirty = true; // (also one opened meanwhile)
       else {
         await this.loadLibrary((!quiet && lastId) || (this.currentMeta() && this.currentMeta().id));
         const last = report.shelves[report.shelves.length - 1];
@@ -1095,16 +1097,34 @@ class App {
   // ---------------------------------------------------------------- Zotero (zotero.js)
   /** Is there a Zotero library beside this Folio? Then it can be chosen from, and what is new in it comes in. */
   async findZotero() {
+    this.zoteroAt = Date.now();
     try {
       const lib = await readLibrary();
       if (!lib) return;
+      this.zotero = true;
       this.ui.showZotero();
       await this.queueImport(0, () => this.takeZotero(lib, true));
     } catch (err) {
       // (away from home, say: there is nothing to be done about it now)
       console.warn('zotero', err);
-      if (loadLink().follow.length) this.ui.showZotero();
+      if (loadLink().follow.length) {
+        this.zotero = true;
+        this.ui.showZotero();
+      }
     }
+  }
+
+  /**
+   * Folio may stay open for days: now and then, and when you come back to it, what is new in Zotero comes in. Not while a
+   * book is carried or a panel is open: the shelf would be laid anew under your hands.
+   */
+  watchZotero() {
+    const look = () => {
+      if (!this.zotero || document.hidden || this.importing || this.ui.panelMode || this.shelf.lift || Date.now() - this.zoteroAt < ZOTERO_REST) return;
+      if (loadLink().follow.length) this.findZotero();
+    };
+    document.addEventListener('visibilitychange', look);
+    setInterval(look, 60e3);
   }
 
   /** Bring in these collections, and from now on whatever is added to them. */
@@ -1123,12 +1143,14 @@ class App {
     const books = new Map(lib.books.map((b) => [b.key, b]));
     // the names of what is here
     const renamed = this.metas.filter((m) => m.zotero && books.has(m.zotero.key) && takeNames(m, books.get(m.zotero.key)));
-    if (renamed.length) {
-      await store.putBooks(renamed);
-      this.showNames(renamed);
-    }
+    const known = this.metas.filter((m) => m.zotero && books.has(m.zotero.key) && takeSource(m, books.get(m.zotero.key), lib.at));
+    if (renamed.length || known.length) await store.putBooks([...new Set([...renamed, ...known])]);
+    if (renamed.length) this.showNames(renamed);
     // the books that aren't
     const have = new Set([...link.gone, ...this.metas.map((m) => m.zotero && m.zotero.key)]);
+    // (what couldn't be had this time isn't fetched again every few minutes: only when you ask, or Folio starts)
+    const missed = (this.zoteroMissed ||= new Set());
+    if (quiet) for (const k of missed) have.add(k);
     const groups = [];
     for (const [key, { name, books: its }] of placeBooks(lib, link.follow)) {
       const sectionOf = new Map(its.filter((b) => !have.has(b.book.key)).map((b) => [remoteFile(b.book), b.section]));
@@ -1138,26 +1160,35 @@ class App {
       if (!quiet) this.ui.toast(renamed.length ? `${renamed.length} renamed` : 'Nothing new', 2200);
       return;
     }
-    const known = [];
+    const joined = [];
     const twice = [];
     await this.takeGroups(groups, {
       quiet,
-      metaFor: (file, names) => takeNames(names, file.book),
+      metaFor: (file, names) => {
+        takeNames(names, file.book);
+        takeSource(names, file.book, lib.at);
+      },
       onKnown: (meta, { book }) => {
         // the same PDF under two items: the first gives it its name
         if (meta.zotero && meta.zotero.key !== book.key && books.has(meta.zotero.key)) {
           twice.push(book.key);
           return false;
         }
-        known.push(meta.id);
-        return takeNames(meta, book);
+        joined.push(meta.id);
+        const named = takeNames(meta, book);
+        return takeSource(meta, book, lib.at) || named;
       },
     });
     dontFetch(twice);
+    const here = new Set([...twice, ...this.metas.map((m) => m.zotero && m.zotero.key)]);
+    for (const { book } of groups.flatMap((g) => g.files)) {
+      if (here.has(book.key)) missed.delete(book.key);
+      else missed.add(book.key);
+    }
     const now = loadLink();
     for (const g of groups) if (g.shelfId) now.shelves[g.key] = g.shelfId;
     saveLink(now);
-    this.showNames(this.metas.filter((m) => known.includes(m.id)));
+    this.showNames(this.metas.filter((m) => joined.includes(m.id)));
   }
 
   /** These books are called something else now. */

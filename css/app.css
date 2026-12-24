@@ -1027,6 +1027,10 @@ input[type='range']::-moz-range-thumb {
   margin: 5px 0 0;
   color: var(--text2);
 }
+.this-book a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
 .goon {
   display: flex;
   align-items: center;

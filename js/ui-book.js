@@ -7,6 +7,7 @@ import * as store from './store.js';
 import { firstInside, pageOf } from './leaves.js';
 import { $, esc, field, typing } from './ui-common.js';
 import { wordsUnder } from './words.js';
+import { reference } from './zotero.js';
 
 const AT_ONCE = 120; // rows of finds laid out at a time
 
@@ -27,13 +28,15 @@ export class BookUI {
         r.dropPicked();
         return this.openSearch(text);
       }
-      this.copyPicked();
+      this.copyPicked(b.dataset.act === 'cite');
     });
   }
 
-  copyPicked() {
+  /** `cite`: between quotation marks, with the book and the page it is from. */
+  copyPicked(cite = false) {
     const r = this.app.reader;
-    this.copy(r.pickedText()).then((ok) => ok && r.dropPicked());
+    const text = r.pickedText();
+    this.copy(cite ? `“${text}” (${reference(r.meta, r.pageName(r.picked.page))})` : text).then((ok) => ok && r.dropPicked());
   }
 
   async copy(text) {
@@ -315,7 +318,7 @@ export class BookUI {
     }
     tools.firstElementChild.addEventListener('click', () => {
       const lines = rows.filter((x) => x.text).map((x) => `${x.text} (${r.pageName(x.page)})`);
-      this.copy(`${[meta.author, meta.title].filter(Boolean).join(', ')}\n\n${lines.join('\n\n')}`);
+      this.copy(`${reference(meta)}\n\n${lines.join('\n\n')}`);
     });
     for (const f of box.querySelectorAll('[data-flag]')) {
       typing(f);

@@ -10,6 +10,7 @@ import * as store from './store.js';
 import { CLOTHS, CLOTH_NAMES } from './textures.js';
 import { flagsOf } from './markers.js';
 import { Numbers, fold } from './text.js';
+import { appeared, zoteroLink } from './zotero.js';
 import { $, choose, esc, field, fill, slider, typing } from './ui-common.js';
 import { coverPic, spinePic, spineSize, tile } from './ui-pictures.js';
 
@@ -364,7 +365,7 @@ export class PanelUI {
     const body = this.openPanel(
       'details',
       '',
-      `<div class="this-book"><div id="d-cover"></div><div><h1>${esc(meta.title)}</h1>${meta.author ? `<p>${esc(meta.author)}</p>` : ''}</div></div>
+      `<div class="this-book"><div id="d-cover"></div><div><h1>${esc(meta.title)}</h1>${meta.author ? `<p>${esc(meta.author)}</p>` : ''}${appeared(meta) ? `<p class="quiet">${esc(appeared(meta))}</p>` : ''}${zoteroLink(meta) ? `<p class="quiet"><a href="${esc(zoteroLink(meta))}">Open in Zotero</a></p>` : ''}</div></div>
        <div class="goon">${reading ? '' : `<button type="button" class="btn main" data-act="open" aria-label="${go}" title="${go}">${ICON.open}${spread ? nums.name(page) : ''}</button>`}<div class="meter"><i style="width:${read({ ...meta, spread })}%"></i></div><span class="quiet">${reading ? `${nums.name(page)} / ` : ''}${reading ? nums.name(meta.pages) : meta.pages}</span></div>
        <div class="seg" role="tablist" style="margin-top:22px"${reading ? ' hidden' : ''}><button type="button" role="tab" data-tab="reading" aria-label="Contents and marks" title="Contents and marks">${ICON.index}</button><button type="button" role="tab" data-tab="book" aria-label="The book itself" title="The book itself">${ICON.book}</button></div>
        <div data-pane="reading">
