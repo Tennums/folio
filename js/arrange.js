@@ -258,6 +258,40 @@ function shelfRow(s, list, sort) {
   return { key: `shelf:${s.id}`, shelfId: s.id, label: s.name, metas, sections: named ? sections : null, editableSections: true };
 }
 
+/**
+ * The same books on planks of a bookcase, none longer than `wide`: a row that is longer goes on on the next plank, as it
+ * would on a real one. `widthOf(meta)`: how much of a plank a book takes; `gap`: between two sections. Each plank is a row
+ * of its own, that knows which row it came from: unit (its number), part (which plank of it), parts (how many).
+ */
+export function onPlanks(L, widthOf, { wide, gap }) {
+  const rows = [];
+  L.rows.forEach((row, unit) => {
+    const starts = new Set((row.sections || []).map((s) => s.from));
+    const planks = [];
+    let from = 0;
+    let x = 0;
+    row.metas.forEach((m, i) => {
+      const w = widthOf(m);
+      const room = i > from && starts.has(i) ? gap : 0;
+      // (a section doesn't begin with one book at the very end of a plank)
+      if (i > from && (x + room + w > wide || (room && x + room > wide * 0.88))) {
+        planks.push([from, i]);
+        from = i;
+        x = w;
+      } else x += room + w;
+    });
+    if (from < row.metas.length || !planks.length) planks.push([from, row.metas.length]);
+    planks.forEach(([a, b], part) => {
+      const sections = row.sections && row.sections.filter((s) => s.to > a && s.from < b).map((s) => ({ label: s.label, from: Math.max(s.from, a) - a, to: Math.min(s.to, b) - a, on: s.from < a }));
+      const named = sections ? sections.filter((s) => s.label) : [];
+      // a long row without a name of its own is called by what stands on this plank
+      const label = row.label || (planks.length > 1 && named.length ? [...new Set([named[0].label, named.at(-1).label])].join(' – ') : '');
+      rows.push({ ...row, key: part ? `${row.key}/${part}` : row.key, label, metas: row.metas.slice(a, b), sections, unit, part, parts: planks.length });
+    });
+  });
+  return { mode: rows.length > 1 ? 'case' : L.mode, rows };
+}
+
 /** The sections on one of your shelves, by name. */
 export function sectionsOf(metas, shelfId) {
   const set = new Set();

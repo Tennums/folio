@@ -2,7 +2,7 @@
 folio.example.com {
 	encode zstd gzip
 
-	# Verplicht: wie hier binnen raakt, kan je volledige Zotero-bibliotheek lezen.
+	# Verplicht: wie hier binnen raakt, kan je volledige Zotero-bibliotheek en alle boeken op je NAS lezen.
 	# Hash maken: docker exec -it caddy caddy hash-password
 	basic_auth {
 		JOUW_NAAM PLAK_HIER_DE_HASH

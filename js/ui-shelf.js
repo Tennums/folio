@@ -16,6 +16,13 @@ export class ShelfUI {
     $('empty-folder').addEventListener('click', folder);
     for (const id of ['add-zotero', 'empty-zotero']) $(id).addEventListener('click', () => (this.toggleAddMenu(false), this.openZotero()));
 
+    for (const id of ['add-nas', 'empty-nas']) $(id).addEventListener('click', () => (this.toggleAddMenu(false), app.findNas(true)));
+    $('hall-btn').addEventListener('click', () => (this.closePanel(), app.enterHall()));
+    $('cases').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-k]');
+      if (b) app.hall.goTo(this.caseSpots[+b.dataset.k]);
+    });
+
     $('sort-btn').addEventListener('click', () => this.toggleArrangePop());
     const menu = (box, list, attr) =>
       box.insertAdjacentHTML('beforeend', list.map((o) => `<button type="button" role="radio" data-${attr}="${o.key}">${ICON.check}<span>${esc(o.label)}</span></button>`).join(''));
@@ -43,6 +50,38 @@ export class ShelfUI {
   /** There is a Zotero library to choose from. */
   showZotero() {
     $('add-zotero').hidden = $('empty-zotero').hidden = false;
+  }
+
+  /** There is a folder with books on the NAS. */
+  showNas() {
+    $('add-nas').hidden = $('empty-nas').hidden = false;
+  }
+
+  // ------------------------------------------------------------------ the whole library
+  setHall(on) {
+    this.body.dataset.mode = on ? 'hall' : 'shelf';
+    this.closePopovers();
+    this.syncName();
+  }
+
+  /** The bookcases by name, to go to; null: you don't stand before them. */
+  setCases(spots) {
+    const box = $('cases');
+    this.caseSpots = spots || [];
+    box.hidden = !this.caseSpots.length;
+    box.innerHTML = this.caseSpots.map((s, i) => `<button type="button" data-k="${i}">${esc(s.label)}</button>`).join('');
+  }
+
+  /** The book the mouse is on, its name over it. */
+  nameBook(meta, x = 0, y = 0) {
+    const t = $('book-name');
+    t.hidden = !meta;
+    if (!meta) return;
+    t.innerHTML = `<b>${esc(meta.title)}</b>${meta.author ? `<small>${esc(meta.author)}</small>` : ''}`;
+    const w = t.offsetWidth;
+    const h = t.offsetHeight;
+    const over = y - h - 10 > 60;
+    t.style.transform = `translate(${Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, x - w / 2)))}px, ${Math.round(over ? y - h - 10 : y + 130)}px)`;
   }
 
   /** Which of its collections stand here, a shelf each. */
@@ -126,6 +165,7 @@ export class ShelfUI {
         const ri = app.shelf.rows.findIndex((r) => r.shelfId === shelf);
         this.closePopovers();
         if (ri >= 0) app.shelf.goToRow(ri);
+        if (ri >= 0 && app.hall.on) app.hall.standBefore(ri);
         this.openShelfPanel(app.shelf.rows[ri] || { shelfId: s.id, label: s.name });
       });
     }

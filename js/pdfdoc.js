@@ -21,6 +21,11 @@ export async function openPdf(blob) {
   return pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), ...DOC_OPTS }).promise;
 }
 
+/** Open a PDF on the server, fetching only the parts that are needed. */
+export function openRemotePdf(url) {
+  return pdfjsLib.getDocument({ url, ...DOC_OPTS, disableStream: true, rangeChunkSize: 1 << 17 }).promise;
+}
+
 export async function readMeta(doc, fileName) {
   let title = '';
   let author = '';
@@ -36,7 +41,7 @@ export async function readMeta(doc, fileName) {
   } catch {}
   const clean = (s) => s.replace(/\s+/g, ' ').replace(/^untitled$/i, '').trim();
   title = clean(title);
-  author = clean(author);
+  author = clean(author).replace(/^(anonymous|unknown|user|admin|administrator|owner)$/i, ''); // (a computer's name for its user)
   // Titles like "Microsoft Word - foo.docx" or file paths are useless — prefer the file name.
   // "Author - Title.pdf" is a common naming scheme
   const base = (fileName || '').replace(/\.pdf$/i, '').replace(/_/g, ' ').trim();

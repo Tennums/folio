@@ -22,9 +22,9 @@ import * as store from './store.js';
 
 export const SHELF_Z = -36; // spine plane
 const FACE_PULL = 5; // face-out book comes forward this much
-const SPINE_GAP = 0.36;
+export const SPINE_GAP = 0.36;
 const FACE_GAP = 0.7;
-const SECTION_GAP = 2.6; // between sections of a row
+export const SECTION_GAP = 2.6; // between sections of a row
 const S = SHELF_SCALE;
 export const BASE_Y = -9.35; // the plank's top: books stand on it
 export const ROW_SPACING = 24.5; // shelf to shelf in the bookcase
@@ -39,10 +39,12 @@ const BUILD_NEAR = 14;
 const BUILD_FAR = 22;
 const BUILD_PER_FRAME = 2;
 
+const DECO_KEEP = 3; // shelves either way whose boards and labels are kept
+
 const BLACK = new THREE.Color(0);
 
 function newRow(src = {}) {
-  return { key: 'all', label: '', shelfId: null, entries: [], sections: null, editableSections: false, p: 0, pTarget: 0, pv: { v: 0 }, selected: -1, deco: null, ...src };
+  return { key: 'all', label: '', shelfId: null, entries: [], sections: null, editableSections: false, unit: 0, part: 0, parts: 1, p: 0, pTarget: 0, pv: { v: 0 }, selected: -1, deco: null, ...src };
 }
 
 export class Shelf {
@@ -74,6 +76,7 @@ export class Shelf {
     this.rowSpacing = ROW_SPACING;
     this.dark = false;
     this.lift = null;
+    this.spines = false; // all books show their spines, also the one in front (hall.js: as they stand in the bookcase)
   }
 
   // the current row's state, under the names the rest of the app has always used
@@ -149,6 +152,9 @@ export class Shelf {
         entries,
         sections: lr.sections ? lr.sections.map((x) => ({ ...x })) : null,
         editableSections: !!lr.editableSections,
+        unit: lr.unit ?? 0,
+        part: lr.part ?? 0,
+        parts: lr.parts ?? 1,
       });
       // each shelf keeps its place; otherwise the selected book (or the start)
       let idx = old ? clamp(Math.round(old.pTarget), 0, Math.max(0, entries.length - 1)) : 0;
@@ -185,7 +191,6 @@ export class Shelf {
     );
     this.clearGhosts();
     if (!this.all.size) this.buildGhosts();
-    for (const row of this.rows) this.buildDeco(row);
     this.update(0, true);
     if (animate)
       for (const [id, old] of before) {
@@ -408,10 +413,7 @@ export class Shelf {
     if (style === this.plankStyle && dark === this.dark) return;
     this.plankStyle = style;
     this.dark = dark;
-    for (const r of this.rows) {
-      this.disposeDeco(r);
-      this.buildDeco(r);
-    }
+    for (const r of this.rows) this.disposeDeco(r);
     this.update(0, true);
   }
 
@@ -423,7 +425,7 @@ export class Shelf {
     // plate (the bookcase). They are fixed to a plank's edge: with no plank there are none (the shelves are still
     // in Arrange's list), and the books on no shelf of yours never get a plate.
     const labelled = this.plankStyle !== 'none';
-    if (labelled && row.sections && (row.sections.length > 1 || row.editableSections)) {
+    if (labelled && row.sections && (row.sections.length > 1 || row.editableSections || row.parts > 1)) {
       row.sections.forEach((s, i) => {
         if (!s.label) return; // a shelf's books outside any section stand first, unlabelled
         const m = makeLabel(labelText(s.label), LABEL_H);
@@ -463,6 +465,7 @@ export class Shelf {
 
   // ------------------------------------------------------------------ covers (lazy)
   ensureCover(e) {
+    if (e.meta.away && e.meta.coverV == null) this.app.lookInside(e);
     if (e.coverState !== 'none') return;
     this.buildModel(e);
     e.coverState = 'loading';
@@ -555,7 +558,15 @@ export class Shelf {
     const t = performance.now();
     if (t - this.lastStep < 150) return;
     this.lastStep = t;
-    this.select(Math.round(this.pTarget) + dir);
+    const to = Math.round(this.pTarget) + dir;
+    // at the end of a plank the row goes on on the next one
+    const next = this.rows[this.r + dir];
+    if ((to < 0 || to >= this.entries.length) && next && next.unit === this.row.unit && next.entries.length) {
+      next.p = next.pTarget = dir > 0 ? 0 : next.entries.length - 1;
+      this.goToRow(this.r + dir);
+      return;
+    }
+    this.select(to);
   }
 
   wheel(delta) {
@@ -606,6 +617,18 @@ export class Shelf {
     this.selected = -1; // re-announced by update
     this.row.pTarget = sel;
     this.app.invalidate();
+  }
+  /** Stand before a book at once, wherever it is. */
+  standAt(ri, i) {
+    this.r = this.rowPos = clamp(ri, 0, this.rows.length - 1);
+    this.rowV.v = 0;
+    const { row } = this;
+    row.p = row.pTarget = clamp(i, 0, Math.max(0, row.entries.length - 1));
+    row.pv.v = 0;
+    row.selected = -1; // (announced by update)
+    this.gliding = true;
+    this.onRowChange && this.onRowChange(row);
+    this.update(0, true);
   }
   stepRow(dir) {
     this.goToRow(this.r + dir);
@@ -719,10 +742,18 @@ export class Shelf {
     const secs = this.row.sections;
     const sec = secs ? secs.find((x) => i >= x.from && i < x.to) : null;
     const inSec = (j) => !sec || (j >= sec.from && j < sec.to);
+    // (at either end of a plank its neighbour may stand on the one above or below)
+    const over = (dir) => {
+      const row = this.rows[this.r + dir];
+      if (!row || row.unit !== this.row.unit) return null;
+      const e = dir < 0 ? row.entries[row.entries.length - 1] : row.entries[0];
+      return e && (!sec || (e.meta.section || '') === sec.label || !this.row.editableSections) ? e : null;
+    };
+    const beside = (j, dir) => (inSec(j) && this.entries[j]) || (j < 0 || j >= this.entries.length ? over(dir) : null);
     return {
       entry: L.entry,
-      prev: inSec(i - 1) ? this.entries[i - 1] || null : null,
-      next: inSec(i + 1) ? this.entries[i + 1] || null : null,
+      prev: beside(i - 1, -1),
+      next: beside(i + 1, 1),
       section: this.row.editableSections ? (sec ? sec.label : '') : undefined,
     };
   }
@@ -851,8 +882,13 @@ export class Shelf {
     const caseMoving = this.rowDragging || Math.abs(this.rowPos - this.r) > 0.02;
     const below = app.reader && app.reader.isOpen ? 0.55 : caseMoving || app.width > app.height ? 1.7 : 0.55;
     const visible = rel > -0.55 && rel < below;
+    if (visible && !row.deco) this.buildDeco(row);
+    else if (row.deco && Math.abs(rel) > DECO_KEEP) this.disposeDeco(row);
     this.updateDeco(row, rowY, visible);
     if (!n) return false;
+    // (a library may have a hundred shelves: those out of sight stay as they are)
+    if (!visible && !current && !row.seen && dt > 0) return false;
+    row.seen = visible;
     let moving = false;
     if (current) {
       const before = row.p;
@@ -877,7 +913,7 @@ export class Shelf {
     // yaws: face-out amount from distance to the continuous position (only on the current shelf, and not
     // while a book is being carried)
     const smoothT = this.gliding ? 0.36 : this.dragging ? 0.12 : 0.2;
-    const faceAllowed = current && !this.lift;
+    const faceAllowed = current && !this.lift && !this.spines;
     for (let i = 0; i < n; i++) {
       const e = row.entries[i];
       const f = faceAllowed ? smoothstep(0, 1, clamp(1 - Math.abs(i - pc), 0, 1)) : 0;

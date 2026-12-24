@@ -3,8 +3,8 @@
 // stores
 //   books  { id, title, author, pages, aspect, size, fileName, addedAt, openedAt, spread (leaves on the left), from, cut (leaves.js), bookmarks[], look{}, outline?,
 //            shelf?, shelfName? (one of your shelves), order? (your own order),
-//            zotero?, people? (zotero.js) }
-//   files  { id, blob }                 — the original PDF
+//            zotero?, people? (zotero.js), nas?, away? (nas.js) }
+//   files  { id, blob }                 — the original PDF (of a book on the NAS: once you have opened it)
 //   covers { id, blob }                 — JPEG of page 1, rendered once at import
 //   marks  { key:"<id>|<page>", bookId, page, strokes[] }
 
@@ -102,6 +102,30 @@ export async function addBook(book, fileBlob, coverBlob) {
 
 export function getFile(id) {
   return tx(['files'], 'readonly', (t) => reqP(t.objectStore('files').get(id))).then((r) => r && r.blob);
+}
+
+/** A PDF that came later than its book. */
+export function putFile(id, blob) {
+  return tx(['files'], 'readwrite', (t) => {
+    t.objectStore('files').put({ id, blob });
+  });
+}
+
+/** The same for a cover. */
+export function putCover(id, blob) {
+  return tx(['covers'], 'readwrite', (t) => {
+    t.objectStore('covers').put({ id, blob });
+  });
+}
+
+/** Take several books away that have nothing but their entry and perhaps a cover. */
+export function forgetBooks(ids) {
+  return tx(['books', 'covers'], 'readwrite', (t) => {
+    for (const id of ids) {
+      t.objectStore('books').delete(id);
+      t.objectStore('covers').delete(id);
+    }
+  });
 }
 
 export function getCover(id) {

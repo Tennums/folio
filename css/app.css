@@ -129,8 +129,91 @@ svg {
   outline: none;
 }
 body[data-mode='shelf'] .r,
+body[data-mode='hall'] .r,
+body[data-mode='hall'] .h-off,
 body[data-mode='reading'] .s {
   display: none;
+}
+/* what you saw a moment ago, fading from what you see now (main.js: keepPicture) */
+#veil {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#veil.off {
+  opacity: 0;
+  transition: opacity 0.32s ease;
+}
+
+/* ------------------------------------------------------------------ before the bookcases */
+#cases {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--b) + 12px);
+  width: fit-content;
+  max-width: calc(100vw - 24px);
+  margin: 0 auto;
+  padding: 4px;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: 23px;
+  background: var(--panel);
+  box-shadow: var(--lift);
+  z-index: 9;
+}
+body[data-mode='hall'] #toast {
+  bottom: calc(var(--b) + 70px);
+}
+#cases::-webkit-scrollbar {
+  display: none;
+}
+#cases button {
+  flex: none;
+  height: 38px;
+  min-width: 38px;
+  padding: 0 14px;
+  border-radius: 19px;
+  font: 400 17px/38px var(--serif);
+  white-space: nowrap;
+}
+#cases button:active {
+  background: var(--fill2);
+}
+#book-name {
+  position: fixed;
+  left: 0;
+  top: 0;
+  max-width: 320px;
+  padding: 7px 14px 8px;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--lift);
+  pointer-events: none;
+  z-index: 9;
+}
+#book-name b,
+#book-name small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#book-name b {
+  font: 400 17px/1.3 var(--serif);
+}
+#book-name small {
+  font-size: 13px;
+  color: var(--text2);
+}
+/* (a list of thousands: only the rows you see are laid out) */
+.rows.books li,
+.rows.checks li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
 }
 
 /* ------------------------------------------------------------------ the bar */
@@ -155,6 +238,7 @@ body[data-mode='reading'] .s {
   justify-self: end;
 }
 body[data-mode='reading'] .cap,
+body[data-mode='hall'] .cap,
 #bar-name,
 #tray,
 #tray-mini,
@@ -188,7 +272,8 @@ body[data-mode='reading'] .cap,
   .ib:hover:not(:disabled),
   .btn:hover,
   .menu button:hover,
-  .rows button:hover {
+  .rows button:hover,
+  #cases button:hover {
     background: var(--fill);
   }
 }
