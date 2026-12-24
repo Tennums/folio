@@ -422,6 +422,7 @@ export class PanelUI {
       const a = q('#f-author').value.trim();
       if (!((t && t !== meta.title) || a !== (meta.author || ''))) return;
       if (t) meta.title = t;
+      if (a !== (meta.author || '')) delete meta.people; // (a name of your own: read as it is written)
       meta.author = a;
       app.updateMeta(meta, { retexture: true });
       q('h1').textContent = meta.title;

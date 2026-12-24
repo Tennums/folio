@@ -55,7 +55,12 @@ function firstAuthor(a) {
 }
 
 /** { surname, display } — "Henry David Thoreau" → Thoreau; "Thoreau, Henry David" → Thoreau; "Ludwig van Beethoven" → Beethoven (shown "van Beethoven"). */
-export function authorName(a) {
+export function authorName(a, people = null) {
+  // (known for certain, from Zotero: "Jan Van den Broeck" is a Van den Broeck, and an institution has one name)
+  if (people && people.length) {
+    const { family, given } = people[0];
+    return { surname: family, display: family, full: given ? `${given} ${family}` : family };
+  }
   const full = firstAuthor(a);
   if (!full) return null;
   const words = full.replace(/\s+/g, ' ').split(' ').filter((w) => !SUFFIX.test(w));
@@ -66,7 +71,7 @@ export function authorName(a) {
   return { surname: words[words.length - 1], display, full };
 }
 const authorKey = (m) => {
-  const n = authorName(m.author);
+  const n = authorName(m.author, m.people);
   return n ? `${n.surname} ${n.full}` : '￿';
 };
 
@@ -202,7 +207,7 @@ export function layout(metas, { group = 'none', order = 'added', reverse = false
     // authors with two or more books get a section; the rest share their letter's
     const byAuthor = new Map();
     for (const m of metas) {
-      const n = authorName(m.author);
+      const n = authorName(m.author, m.people);
       // the same person written two ways ("G. W. F. Hegel", "Georg Wilhelm Friedrich Hegel"): surname + initial
       const k = n ? `${n.surname.toLowerCase()}|${n.full.charAt(0).toLowerCase()}` : '';
       if (!byAuthor.has(k)) byAuthor.set(k, { n, metas: [] });

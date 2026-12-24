@@ -1,0 +1,12 @@
+# Voeg dit blok toe aan de Caddyfile van je bestaande Caddy.
+folio.example.com {
+	encode zstd gzip
+
+	# Verplicht: wie hier binnen raakt, kan je volledige Zotero-bibliotheek lezen.
+	# Hash maken: docker exec -it caddy caddy hash-password
+	basic_auth {
+		JOUW_NAAM PLAK_HIER_DE_HASH
+	}
+
+	reverse_proxy folio:8080
+}

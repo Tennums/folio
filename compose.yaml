@@ -1,0 +1,18 @@
+# Folio achter een Caddy die in Docker draait. Uitleg: deploy/README.md
+services:
+  folio:
+    build: .
+    image: folio:local
+    container_name: folio
+    restart: unless-stopped
+    env_file: .env
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [caddy]
+    # Bewust geen "ports": Folio heeft zelf geen login, enkel Caddy mag eraan.
+
+networks:
+  caddy:
+    external: true
+    name: ${CADDY_NETWORK:-caddy}

@@ -2,6 +2,7 @@
 import { ICON, nameIt } from './icons.js';
 import { GROUPS, ORDERS } from './arrange.js';
 import { $, choose, esc, typing } from './ui-common.js';
+import { collectionTree, loadLink, readLibrary } from './zotero.js';
 
 export class ShelfUI {
   initShelf() {
@@ -13,6 +14,7 @@ export class ShelfUI {
     $('add-folder-btn').addEventListener('click', folder);
     $('empty-add').addEventListener('click', files);
     $('empty-folder').addEventListener('click', folder);
+    for (const id of ['add-zotero', 'empty-zotero']) $(id).addEventListener('click', () => (this.toggleAddMenu(false), this.openZotero()));
 
     $('sort-btn').addEventListener('click', () => this.toggleArrangePop());
     const menu = (box, list, attr) =>
@@ -36,6 +38,42 @@ export class ShelfUI {
 
   toggleAddMenu(force) {
     if (this.pop('add-menu', force)) this.placePop();
+  }
+
+  /** There is a Zotero library to choose from. */
+  showZotero() {
+    $('add-zotero').hidden = $('empty-zotero').hidden = false;
+  }
+
+  /** Which of its collections stand here, a shelf each. */
+  async openZotero() {
+    const body = this.openPanel('zotero', 'Zotero', '<p class="quiet">Looking …</p>');
+    let lib = null;
+    let wrong = 'There is no Zotero library here.';
+    try {
+      lib = await readLibrary();
+    } catch (err) {
+      wrong = err.message || String(err);
+    }
+    if (this.panelMode !== 'zotero') return;
+    if (!lib) {
+      body.querySelector('p').textContent = wrong;
+      return;
+    }
+    const tree = collectionTree(lib);
+    const { follow } = loadLink();
+    body.innerHTML = `<section><ul class="rows checks">${tree
+      .map((c) => `<li><label class="d${Math.min(3, c.depth)}"><input type="checkbox" value="${esc(c.key)}"${follow.includes(c.key) ? ' checked' : ''}><span class="tick" aria-hidden="true">${ICON.check}</span><span class="w">${esc(c.name)}</span><span class="n">${c.books}</span></label></li>`)
+      .join('')}</ul></section>
+      <section class="line"><button type="button" class="btn" data-act="all">All</button><button type="button" class="btn main" data-act="bring">Bring them in</button></section>
+      <p class="quiet">A shelf for each, with what is under it as sections. What you add to them in Zotero comes in when Folio starts.${lib.linked ? ` ${lib.linked} linked file${lib.linked === 1 ? ' is' : 's are'} not in Zotero’s storage and can’t come along.` : ''}</p>`;
+    const boxes = [...body.querySelectorAll('[type="checkbox"]')];
+    // everything: a shelf for each collection at the top
+    body.querySelector('[data-act="all"]').addEventListener('click', () => boxes.forEach((b, i) => (b.checked = tree[i].depth === 0)));
+    body.querySelector('[data-act="bring"]').addEventListener('click', () => {
+      this.closePanel();
+      this.app.followZotero(lib, boxes.filter((b) => b.checked).map((b) => b.value));
+    });
   }
 
   setSortLabel(label) {
