@@ -5,17 +5,19 @@
 //
 // … and on a folder with books, on a NAS for instance (books.mjs):
 //
-//   GET /nas/library         its PDFs, with their folders, titles, authors and sizes; ?have=<version>: 204 if that is still so
-//   GET /nas/file/<id>       one PDF, or a part of it (Range)
+//   GET /nas/library         its PDFs and EPUBs, with their folders, titles, authors and sizes; ?have=<version>: 204 if that is still so
+//   GET /nas/file/<id>       one of them, or a part of it (Range)
+//   GET /nas/cover/<id>      the picture on the cover of an EPUB
 //
 // No sign-in of its own: whoever reaches this can read the library. Keep it behind a proxy that asks who is there.
 
-import { createReadStream } from 'node:fs';
+import { createReadStream, openAsBlob } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { openEpub, pictureOf } from '../js/epub.js';
 import { Books } from './books.mjs';
 import { Zotero } from './zotero.mjs';
 
@@ -71,12 +73,13 @@ async function fromBooks(path, query, req, res) {
     res.writeHead(204, { 'Cache-Control': 'no-store' });
     return res.end();
   }
-  const id = /^file\/([0-9a-f]{16})$/.exec(path);
+  const id = /^(?:file|cover)\/([0-9a-f]{16})$/.exec(path);
   if (!id) return json(res, 404, { error: 'Not found' });
-  const { path: file } = books.file(id[1]);
+  const { path: file, epub } = books.file(id[1]);
   const s = await stat(file).catch(() => null);
   if (!s || !s.isFile()) return json(res, 404, { error: 'The book is not in its folder any more' });
-  const head = { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes' };
+  if (path.startsWith('cover/')) return coverOf(epub && file, res);
+  const head = { 'Content-Type': epub ? 'application/epub+zip' : 'application/pdf', 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes' };
   const part = partOf(req.headers.range, s.size);
   if (part === null) {
     res.writeHead(416, { 'Content-Range': `bytes */${s.size}` });
@@ -86,6 +89,15 @@ async function fromBooks(path, query, req, res) {
   res.writeHead(part ? 206 : 200, { ...head, 'Content-Length': to - from + 1, ...(part && { 'Content-Range': `bytes ${from}-${to}/${s.size}` }) });
   if (req.method === 'HEAD' || !s.size) return res.end();
   await pipeline(createReadStream(file, { start: from, end: to }), res);
+}
+
+async function coverOf(file, res) {
+  const book = file && (await openEpub(await openAsBlob(file)));
+  const pic = book && book.cover && new Uint8Array(await (await book.blob(book.cover)).arrayBuffer());
+  const kind = pic && pictureOf(pic); // (never what the book says it is)
+  if (!kind) return json(res, 404, { error: 'It has no cover' });
+  res.writeHead(200, { 'Content-Type': kind.type, 'Cache-Control': 'no-store', 'Content-Length': pic.length });
+  res.end(pic);
 }
 
 /** The part of a file a Range header asks for: [from, to]; undefined: all of it; null: there is no such part. */

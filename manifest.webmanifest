@@ -1,7 +1,7 @@
 {
-  "name": "Folio — PDF library",
+  "name": "Folio — your library",
   "short_name": "Folio",
-  "description": "A 3D bookshelf and reader for your own PDFs, with highlighter and pen. Works offline; files never leave the device.",
+  "description": "A 3D bookshelf and reader for your own PDFs and EPUBs, with highlighter and pen. Works offline; files never leave the device.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -14,6 +14,6 @@
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "file_handlers": [
-    { "action": "./", "accept": { "application/pdf": [".pdf"] } }
+    { "action": "./", "accept": { "application/pdf": [".pdf"], "application/epub+zip": [".epub"] } }
   ]
 }

@@ -83,10 +83,10 @@ Is de map van je NAS gemount op de Docker-host, zet dan het pad in `.env` en sta
 ```sh
 BOOKS_PATH=/mnt/nas/boeken      # in .env
 docker compose up -d --build
-docker compose logs -f folio    # "Books: 1200 PDFs, 1200 to look into"
+docker compose logs -f folio    # "Books: 1200 PDFs and EPUBs, 1200 to look into"
 ```
 
-De server kijkt één keer in elke PDF (titel, auteur, aantal bladzijden) en onthoudt dat in het volume `folio-data`. Bij
+De server kijkt één keer in elk boek (titel, auteur, aantal bladzijden) en onthoudt dat in het volume `folio-data`. Bij
 duizenden boeken over een netwerk kan dat even duren; de boeken verschijnen intussen al in Folio. Nieuwe boeken komen
 vanzelf mee: de map wordt zolang Folio openstaat om de paar minuten opnieuw bekeken.
 
@@ -94,7 +94,8 @@ vanzelf mee: de map wordt zolang Folio openstaat om de paar minuten opnieuw beke
   mappen eronder zijn de secties op de planken. Losse bestanden komen in *Books*. Zijn er heel veel kleine mappen, zoals
   een map per auteur, dan staan ze per letter samen.
 - **Calibre:** staat er een `metadata.opf` naast het boek, dan komen titel en auteur daaruit.
-- **Enkel PDF.** EPUB, MOBI, CBZ en andere formaten worden overgeslagen.
+- **PDF en EPUB.** MOBI, AZW3, CBZ en andere formaten worden overgeslagen. Staat een boek er als PDF én als EPUB met
+  dezelfde bestandsnaam in één map, dan neemt Folio de PDF.
 - **Een boek wordt pas opgehaald als je het opent** en blijft daarna op dat toestel, ook offline. De andere boeken staan
   er enkel met hun rug en, als je er dichtbij komt, hun omslag.
 - **Er wordt nooit iets op de NAS geschreven.** Een boek verwijderen in Folio verwijdert het enkel daar. Verdwijnt een
@@ -103,6 +104,16 @@ vanzelf mee: de map wordt zolang Folio openstaat om de paar minuten opnieuw beke
   leesrechten, of mount een SMB-share met `uid=1000`.
 - Wordt de NAS pas gemount nadat Docker gestart is, dan ziet de container een lege map. `docker compose restart folio`
   lost dat op. Je boeken in Folio verdwijnen daar niet door.
+
+### EPUB's
+
+Een EPUB heeft geen vaste bladzijden. Folio zet het boek de eerste keer dat je het opent om naar bladzijden, op je eigen
+toestel, en bewaart dat resultaat. Vanaf dan werkt alles zoals bij een PDF: markeren, notities, zoeken, vlaggen, exporteren.
+
+- Voor je een EPUB van de NAS opent, is het aantal bladzijden (en dus de dikte op de plank) een schatting.
+- De opmaak van het boek blijft, maar in de lettertypes van Folio. De lettergrootte ligt vast; zoomen werkt wel.
+- EPUB's met kopieerbeveiliging (DRM) kunnen niet geopend worden. Een digitaal watermerk is geen probleem.
+- Via **+** kan je ook zelf EPUB's toevoegen, en ze komen mee uit Zotero.
 
 ### Rondlopen in de bibliotheek
 

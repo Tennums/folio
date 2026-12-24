@@ -163,7 +163,7 @@ export function zoteroLink(meta) {
 export function remoteFile(book) {
   return {
     name: book.file,
-    type: 'application/pdf',
+    type: /\.epub$/i.test(book.file) ? 'application/epub+zip' : 'application/pdf',
     size: 0,
     book,
     async fetch() {

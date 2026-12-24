@@ -16,11 +16,12 @@ import { UI } from './ui.js';
 import { Loupe } from './loupe.js';
 import * as store from './store.js';
 import { makeBackup, openBackup, restoreBackup } from './backup.js';
-import { importFiles, exportAnnotated, folderShelves, filesFromDrop } from './library.js';
+import { importFiles, exportAnnotated, folderShelves, filesFromDrop, knownCover } from './library.js';
+import { EPUB_V, openEpub, typeset } from './typeset.js';
 import { dontFetch, loadLink, placeBooks, readLibrary, remoteFile, saveLink, takeNames, takeSource } from './zotero.js';
-import { byFolder, compareNas, fetchFromNas, leaveOnNas, loadNas, nasUrl, placeNas, readNas, saveNas, shapeOf } from './nas.js';
+import { byFolder, compareNas, fetchFromNas, leaveOnNas, loadNas, nasCover, nasUrl, placeNas, readNas, saveNas, shapeOf } from './nas.js';
 import { fromFor, fromOf, relay } from './leaves.js';
-import { canvasToBlob, openPdf, openRemotePdf, renderPageToCanvas, samplePages, TONE_V } from './pdfdoc.js';
+import { canvasToBlob, openPdf, openRemotePdf, readMeta, readOutline, renderPageToCanvas, samplePages, TONE_V } from './pdfdoc.js';
 import { COVER_V, coverCut, judgeCover } from './cover.js';
 import { GROUPS, ORDERS, authorName, layout as arrangeLayout, onPlanks, titleKey, sortBooks, loadShelves, saveShelves, reconcileShelves, newShelfId, seedManualOrder, orderBetween } from './arrange.js';
 import { chooseLook, hexToRgb, luminance } from './textures.js';
@@ -853,6 +854,7 @@ class App {
     const e = this.shelf.entries[this.shelf.selected];
     if (!e) return;
     this.ui.closePanel();
+    if (this.unset(e.meta)) return;
     if (Math.abs(this.shelf.p - this.shelf.selected) > 0.02 || Math.abs(e.yaw) > 0.05) {
       // let the book finish turning face-out first
       this.pending = { id: e.meta.id };
@@ -1093,7 +1095,7 @@ class App {
   async takeFolder(files, pathOf) {
     let groups = folderShelves(files, pathOf);
     if (!groups.length) {
-      this.ui.toast('No PDFs in that folder', 2600);
+      this.ui.toast('No PDFs or EPUBs in that folder', 2600);
       return;
     }
     // without folder paths (an older iPad) the files still make one new shelf; loose files dropped beside
@@ -1392,7 +1394,7 @@ class App {
     const all = lib.books.length + lib.left;
     if (lib.left) this.ui.toast(`Looking through the NAS: ${lib.books.length} of ${all}`, NAS_SOON + 4e3, lib.books.length / all);
     else if (added.length || this.nasBusy) this.ui.toast(`${lib.books.length} books on the NAS`, 3000);
-    else if (asked) this.ui.toast(lib.error || (lib.books.length ? 'Nothing new on the NAS' : lib.complete ? 'There are no PDFs in the folder on the NAS' : 'Looking through the NAS …'), 3500);
+    else if (asked) this.ui.toast(lib.error || (lib.books.length ? 'Nothing new on the NAS' : lib.complete ? 'There are no PDFs or EPUBs in the folder on the NAS' : 'Looking through the NAS …'), 3500);
     this.nasBusy = lib.left > 0;
   }
 
@@ -1401,11 +1403,13 @@ class App {
     const kept = await store.getFile(meta.id);
     if (kept || !meta.nas) return kept;
     let said = 0;
-    const pdf = await fetchFromNas(meta, (k) => {
+    const show = (k) => {
       if (performance.now() - said < 200) return;
       said = performance.now();
       this.ui.toast(meta.title, 60000, k);
-    });
+    };
+    let pdf = await fetchFromNas(meta, (k) => show(meta.epub ? k / 3 : k));
+    if (meta.epub) pdf = await this.setInType(meta, pdf, (k) => show((1 + 2 * k) / 3));
     this.ui.hideToast();
     try {
       await store.putFile(meta.id, pdf);
@@ -1416,6 +1420,66 @@ class App {
       console.warn('not kept', meta.title, err); // (no room left: it is fetched again next time)
     }
     return pdf;
+  }
+
+  /** An EPUB from the NAS becomes a PDF (typeset.js); only now it is known how many pages it has. */
+  async setInType(meta, file, step) {
+    const { pdf, cover } = await typeset(await openEpub(file), step);
+    const doc = await openPdf(pdf);
+    try {
+      const { pages, aspect, pageW, pageH, coverAspect } = await readMeta(doc, meta.fileName);
+      const outline = (await readOutline(doc)).slice(0, 400);
+      if (meta.coverV == null) await this.dressAs(meta, await renderPageToCanvas(doc, 1, 1024, Math.round(1024 / coverAspect)), cover);
+      Object.assign(meta, { pages, aspect, pageW, pageH, outline, size: pdf.size, epub: EPUB_V, cut: cover ? 2 : 1 });
+      delete meta.from;
+      if (fromFor(meta) > 1) meta.from = fromFor(meta);
+    } finally {
+      doc.destroy();
+    }
+    return pdf;
+  }
+
+  /**
+   * An EPUB on the NAS is set in type before it opens: how thick it is and where its pages lie depends on it. Is this one
+   * still to be done? Then that begins, and it opens by itself when it is ready, if you are still standing before it.
+   */
+  unset(meta) {
+    if (!meta.epub || !meta.away) return false;
+    if (this.setting) return true; // (one at a time)
+    this.setting = meta.id;
+    this.pdfOf(meta)
+      .then(() => {
+        const here = !this.hall.on && !this.reader.isOpen && (this.currentMeta() || {}).id === meta.id;
+        if (this.reader.isOpen) this.libraryDirty = true;
+        else this.arrange((this.currentMeta() || {}).id || null);
+        if (meta.away) this.ui.toast('There is no room left to keep this book', 5000);
+        else if (here) this.pending = { id: meta.id };
+        this.invalidate();
+      })
+      .catch((err) => {
+        console.error(err);
+        this.ui.toast(err.message || 'Could not open this EPUB', 5000);
+      })
+      .finally(() => (this.setting = null));
+    return true;
+  }
+
+  /** The picture on page 1, or its cover's, for a book that had none yet, and a cloth to go with it. */
+  async dressAs(meta, canvas, isCover) {
+    const v = isCover ? knownCover(canvas) : { designed: false };
+    if (isCover) await store.putCover(meta.id, await canvasToBlob(canvas, 'image/jpeg', 0.86));
+    canvas.width = canvas.height = 1;
+    meta.coverV = COVER_V;
+    this.clothe(meta, v);
+  }
+
+  /** (A cloth or a cover of your own choice stays.) */
+  clothe(meta, v) {
+    const was = chooseLook(meta.id, meta.nas.title, null);
+    if (!v.designed || !near(meta.look.cloth, was.cloth) || meta.look.coverMode !== was.coverMode) return;
+    const { cloth, ink, accent, coverMode } = chooseLook(meta.id, meta.nas.title, v);
+    meta.look = { ...meta.look, cloth, ink, accent, coverMode };
+    this.hall.stale = true;
   }
 
   /**
@@ -1448,6 +1512,7 @@ class App {
   }
 
   async fetchCover(meta) {
+    if (meta.epub) return this.fetchPicture(meta);
     const doc = await openRemotePdf(nasUrl(meta));
     try {
       const { width, height } = (await doc.getPage(1)).getViewport({ scale: 1 });
@@ -1460,19 +1525,34 @@ class App {
       if (!cur) return;
       cur.coverV = COVER_V;
       if (cut != null) cur.cut = cut;
-      const was = chooseLook(cur.id, cur.nas.title, null);
-      // (a cloth or a cover of your own choice stays)
-      if (v.designed && near(cur.look.cloth, was.cloth) && cur.look.coverMode === was.coverMode) {
-        const { cloth, ink, accent, coverMode } = chooseLook(cur.id, cur.nas.title, v);
-        cur.look = { ...cur.look, cloth, ink, accent, coverMode };
-        this.hall.stale = true;
-      }
+      this.clothe(cur, v);
       await this.lay(cur);
       await store.putBook(cur);
       if (!(this.reader.active && this.reader.meta.id === cur.id)) this.shelf.refreshEntry(cur);
     } finally {
       doc.destroy();
     }
+  }
+
+  /** The same for an EPUB, which has its cover as a picture of its own. */
+  async fetchPicture(meta) {
+    const res = await fetch(nasCover(meta), { cache: 'no-store' });
+    if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
+    const pic = res.ok ? await createImageBitmap(await res.blob()) : null;
+    const canvas = document.createElement('canvas');
+    if (pic) {
+      canvas.width = 1024;
+      canvas.height = Math.round(Math.min(2.2, pic.height / pic.width) * 1024);
+      canvas.getContext('2d').drawImage(pic, 0, 0, canvas.width, canvas.height);
+      pic.close();
+    }
+    const cur = this.metas.find((x) => x.id === meta.id);
+    if (!cur || !cur.away) return; // (it was opened meanwhile)
+    await this.dressAs(cur, canvas, !!pic);
+    if (pic) cur.cut = 2;
+    await this.lay(cur);
+    await store.putBook(cur);
+    this.shelf.refreshEntry(cur);
   }
 
   /** These books are called something else now. */
@@ -2011,7 +2091,7 @@ class App {
       if (e && e.meta.id === this.pending.id && Math.abs(this.shelf.p - this.shelf.selected) < 0.02 && Math.abs(e.yaw) < 0.04) {
         const at = this.pending.at ?? null;
         this.pending = null;
-        this.reader.open(e, { at });
+        if (!this.unset(e.meta)) this.reader.open(e, { at });
       }
     }
 

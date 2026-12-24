@@ -482,7 +482,7 @@ export class PanelUI {
       const t = ++turn;
       const { look } = meta;
       const pics = [];
-      for (const [mode, name] of [['image', "The PDF's first page"], ['cloth', 'Stamped']]) pics.push([`data-cover="${mode}"`, name, look.coverMode === mode, await coverPic(app, meta, { ...look, coverMode: mode }, 104)]);
+      for (const [mode, name] of [['image', 'The first page'], ['cloth', 'Stamped']]) pics.push([`data-cover="${mode}"`, name, look.coverMode === mode, await coverPic(app, meta, { ...look, coverMode: mode }, 104)]);
       for (const s of SPINES) pics.push([`data-spine="${s.key}"`, s.label, look.spineStyle === s.key, await spinePic(app, meta, { ...look, spineStyle: s.key }, 104)]);
       if (t !== turn || this.panelMode !== 'details' || !document.contains(box)) return;
       box.replaceChildren(
