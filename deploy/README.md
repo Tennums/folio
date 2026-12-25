@@ -79,7 +79,7 @@ secties. Daarna haalt Folio op wat er in die collecties bijkomt: bij elke start,
 
 Markeringen, notities met pen en potlood, bladwijzers en leesposities staan op je server, in het volume `folio-data`. Je
 hoeft er niets voor in te stellen: open Folio op elk toestel via hetzelfde adres. Wat al in een browser stond, gaat bij de
-eerste keer openen naar de server. *Settings → Notes and places* zegt wanneer alles het laatst in orde was.
+eerste keer openen naar de server. *Settings → Notes* zegt wanneer alles het laatst in orde was.
 
 - **Offline** werkt alles zoals voordien. Wat je dan schrijft, gaat mee zodra Folio weer open is en je server bereikt.
 - **Schreef je op twee toestellen in hetzelfde boek**, dan blijft alles van beide staan, ook op dezelfde bladzijde. Van

@@ -253,7 +253,7 @@ export class PanelUI {
     const { at, trouble, unsent } = this.app.sync;
     const day = new Date(at);
     const when = day.toDateString() === new Date().toDateString() ? day.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : day.toLocaleDateString();
-    return `<section><div class="line"><span>Notes and places</span><span style="display:flex;align-items:center"><span class="quiet">${at ? `on your server, ${esc(when)}` : 'only here for now'}</span><button type="button" class="ib" id="st-sync" aria-label="Sync now" title="Sync now">${ICON.reset}</button></span></div>${trouble ? `<p class="quiet">${esc(trouble)}.${unsent ? ' What you wrote is kept here and sent later.' : ''}</p>` : ''}</section>`;
+    return `<section><div class="line"><span>Notes</span><span style="display:flex;align-items:center"><span class="quiet">${at ? `on your server, ${esc(when)}` : 'only here for now'}</span><button type="button" class="ib" id="st-sync" aria-label="Sync now" title="Sync now">${ICON.reset}</button></span></div>${trouble ? `<p class="quiet">${esc(trouble)}.${unsent ? ' What you wrote is kept here and sent later.' : ''}</p>` : ''}</section>`;
   }
 
   openSettings(tab = 'app') {
