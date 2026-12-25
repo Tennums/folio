@@ -1,8 +1,8 @@
 # Folio zelf hosten, met Zotero en je NAS
 
-Folio is een webapp zonder databank: boeken, notities en leesposities staan in de browser van elk toestel. De container
-biedt de app aan, en geeft je Zotero-bibliotheek en een map met boeken (je NAS) **alleen-lezen** door. De API-sleutel
-blijft op de server.
+Folio is een webapp: elk toestel bewaart zijn eigen kopie van de boeken. De container biedt de app aan, geeft je
+Zotero-bibliotheek en een map met boeken (je NAS) **alleen-lezen** door, en bewaart je notities, markeringen, bladwijzers
+en leesposities, zodat ze op al je toestellen dezelfde zijn. De API-sleutel blijft op de server.
 
 ## Wat je nodig hebt
 
@@ -73,8 +73,37 @@ secties. Daarna haalt Folio op wat er in die collecties bijkomt: bij elke start,
 - Een PDF zonder bovenliggend item heeft geen metadata in Zotero; Folio leest dan de PDF zelf.
 - Verwijderen in Zotero verwijdert niets in Folio, zodat je notities niet verdwijnen. Er wordt nooit iets naar Zotero
   geschreven.
-- Elk toestel haalt zijn eigen kopie van de PDF's op, en notities blijven op dat toestel. Neem een back-up via
-  *Settings → Backup*.
+- Elk toestel haalt zijn eigen kopie van de PDF's op. Kies de collecties dus op elk toestel één keer.
+
+## Notities op al je toestellen
+
+Markeringen, notities met pen en potlood, bladwijzers en leesposities staan op je server, in het volume `folio-data`. Je
+hoeft er niets voor in te stellen: open Folio op elk toestel via hetzelfde adres. Wat al in een browser stond, gaat bij de
+eerste keer openen naar de server. *Settings → Notes and places* zegt wanneer alles het laatst in orde was.
+
+- **Offline** werkt alles zoals voordien. Wat je dan schrijft, gaat mee zodra Folio weer open is en je server bereikt.
+- **Schreef je op twee toestellen in hetzelfde boek**, dan blijft alles van beide staan, ook op dezelfde bladzijde. Van
+  twee leesposities telt de laatste.
+- **Browsergegevens gewist?** Zodra een boek er weer staat, staan je notities er weer in. Boeken van de NAS komen vanzelf
+  terug, collecties uit Zotero kies je opnieuw, en wat je zelf met **+** toevoegde, voeg je opnieuw toe.
+- Een boek wordt herkend aan zijn bestand. Boeken die je met **+** toevoegt, gaan zelf niet naar de server: voeg hetzelfde
+  bestand toe op je andere toestel en de notities komen erbij. Vervang je een bestand door een andere versie, dan is dat
+  voor Folio een ander boek.
+- Een boek verwijderen in Folio verwijdert het op dat toestel. De notities blijven op de server en op je andere toestellen.
+- **E-books** krijgen overal dezelfde bladzijden: het toestel dat het boek eerst opende, zet zijn versie op de server. Had
+  je voordien al op twee toestellen in hetzelfde e-book geschreven en verschilden de bladzijden, dan houdt elk toestel
+  daar zijn eigen notities.
+- Titels, kasten, kaften en instellingen blijven per toestel.
+- Iedereen die bij Caddy inlogt, deelt dezelfde notities.
+
+**Back-up:** neem het volume `folio-data` mee in de back-up van je VM of LXC. Een kopie van enkel de notities maak je zo:
+
+```sh
+docker exec folio node -e "require('fs').rmSync('/data/kopie.db', { force: true }); new (require('node:sqlite').DatabaseSync)('/data/notes.db').exec(\"VACUUM INTO '/data/kopie.db'\")"
+docker cp folio:/data/kopie.db notities.db
+```
+
+`docker compose down -v` gooit het volume weg, en dus ook je notities op de server.
 
 ## Boeken op je NAS
 
@@ -109,7 +138,7 @@ removed* in de instellingen.
   bestandsnaam in meerdere formaten in één map, dan neemt Folio er één: eerst PDF, dan EPUB, AZW3, AZW en MOBI.
 - **Een boek wordt pas opgehaald als je het opent** en blijft daarna op dat toestel, ook offline. De andere boeken staan
   er enkel met hun rug en, als je er dichtbij komt, hun omslag.
-- **Er wordt nooit iets op de NAS geschreven.** Een boek verwijderen in Folio verwijdert het enkel daar. Verdwijnt een
+- **Er wordt nooit iets op de NAS geschreven**, ook je notities niet. Een boek verwijderen in Folio verwijdert het enkel daar. Verdwijnt een
   boek van de NAS, dan verdwijnt het uit Folio, behalve als je het ooit geopend hebt.
 - De container leest de map als gebruiker 1000. Zegt Folio dat de map niet gelezen mag worden, geef die gebruiker dan
   leesrechten, of mount een SMB-share met `uid=1000`.

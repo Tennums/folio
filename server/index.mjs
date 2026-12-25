@@ -11,7 +11,14 @@
 //   GET /nas/about/<id>      what it is about, as Calibre or the book itself says
 //   GET /nas/cover/<id>      the picture on the cover of an EPUB or a Kindle book
 //
-// No sign-in of its own: whoever reaches this can read the library. Keep it behind a proxy that asks who is there.
+// … and it keeps what you wrote in your books and where you were in them (notes.mjs), the only thing that is ever written:
+//
+//   GET /sync/changes        ?lib=<library>&since=<number>: what has changed after that
+//   POST /sync/changes       changes made on a device
+//   GET, PUT /sync/pdf       ?key=<book~edition>: an e-book as it was set in type
+//
+// No sign-in of its own: whoever reaches this can read the library and change the notes. Keep it behind a proxy that asks
+// who is there.
 
 import { createReadStream, openAsBlob } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -52,6 +59,19 @@ const zotero = env.ZOTERO_API_KEY
   : null;
 
 const books = env.BOOKS_DIR ? new Books({ dir: env.BOOKS_DIR, cache: env.CACHE_DIR }) : null;
+
+let notes = null;
+let notesFail = '';
+if (env.NOTES_DIR) {
+  try {
+    const { Notes } = await import('./notes.mjs');
+    notes = new Notes(env.NOTES_DIR);
+  } catch (err) {
+    // (the books can still be read)
+    notesFail = 'The server can’t write in its folder for notes';
+    console.error('Notes:', err.message);
+  }
+}
 
 const json = (res, status, body) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -98,6 +118,31 @@ async function fromBooks(path, query, req, res) {
   res.writeHead(part ? 206 : 200, { ...head, 'Content-Length': to - from + 1, ...(part && { 'Content-Range': `bytes ${from}-${to}/${s.size}` }) });
   if (req.method === 'HEAD' || !s.size) return res.end();
   await pipeline(createReadStream(file, { start: from, end: to }), res);
+}
+
+async function fromNotes(path, query, req, res) {
+  if (!notes) return notesFail ? json(res, 503, { error: notesFail }) : json(res, 404, { error: 'Notes are not kept here' });
+  const { method } = req;
+  // (a page elsewhere could have your browser send something here, signed in and all; of these two kinds it can't)
+  const site = req.headers['sec-fetch-site'];
+  if (method !== 'GET' && ((site && site !== 'same-origin') || !/^application\/(json|pdf)\b/.test(req.headers['content-type'] || ''))) return json(res, 403, { error: 'Only from Folio itself' });
+  if (path === 'changes' && method === 'GET') return json(res, 200, notes.since(query.get('lib') || '', Number(query.get('since')) || 0));
+  if (path === 'changes' && method === 'POST') {
+    const { bodyOf } = await import('./notes.mjs');
+    return json(res, 200, notes.take(await bodyOf(req)));
+  }
+  if (path === 'pdf' && method === 'PUT') {
+    await notes.keepPdf(query.get('key'), req);
+    return json(res, 200, { ok: true });
+  }
+  if (path === 'pdf' && method === 'GET') {
+    const file = notes.pdf(query.get('key'));
+    const s = await stat(file).catch(() => null);
+    if (!s) return json(res, 404, { error: 'It is not here' });
+    res.writeHead(200, { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store', 'Content-Length': s.size });
+    return pipeline(createReadStream(file), res);
+  }
+  return json(res, 404, { error: 'Not found' });
 }
 
 async function coverOf(file, res) {
@@ -150,8 +195,9 @@ const server = createServer(async (req, res) => {
     } catch {
       return json(res, 400, { error: 'Bad address' });
     }
+    if (path.startsWith('sync/')) return await fromNotes(path.slice(5), query, req, res);
     if (path === 'nas/refresh' ? req.method !== 'POST' : req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'Read only' });
-    if (path === 'healthz') return json(res, 200, { ok: true, zotero: !!zotero, books: !!books });
+    if (path === 'healthz') return json(res, 200, { ok: true, zotero: !!zotero, books: !!books, notes: !!notes });
     if (path.startsWith('zotero/')) await fromZotero(path.slice(7), res);
     else if (path.startsWith('nas/')) await fromBooks(path.slice(4), query, req, res);
     else await fromApp(path, req, res);
@@ -163,6 +209,6 @@ const server = createServer(async (req, res) => {
 });
 
 const port = parseInt(env.PORT || '8080', 10);
-server.listen(port, () => console.log(`Folio on :${port}, Zotero ${zotero ? 'connected' : 'not set up'}, ${books ? `books from ${env.BOOKS_DIR}` : 'no folder with books'}`));
+server.listen(port, () => console.log(`Folio on :${port}, Zotero ${zotero ? 'connected' : 'not set up'}, ${books ? `books from ${env.BOOKS_DIR}` : 'no folder with books'}, notes ${notes ? `kept in ${env.NOTES_DIR}` : 'only in the browser'}`));
 if (books) books.refresh();
-for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => (server.close(() => process.exit(0)), server.closeAllConnections()));
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => (server.close(() => (notes && notes.close(), process.exit(0))), server.closeAllConnections()));

@@ -213,8 +213,16 @@ export class InkLayer {
     this.onDirty = onDirty; // (page) => void — a texture's pixels need drawing (at the next frame, see flush)
   }
 
-  async load() {
-    this.marks = await store.getMarks(this.bookId);
+  load() {
+    return (this.ready = store.getMarks(this.bookId).then((marks) => {
+      this.marks = marks;
+    }));
+  }
+
+  /** The marks on a page were changed elsewhere (sync.js, another tab). */
+  take(page, strokes) {
+    this.marks.set(page, strokes);
+    this.invalidate(page);
   }
 
   count() {

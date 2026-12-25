@@ -21,6 +21,8 @@ import { EPUB_V, openEbook, typeset } from './typeset.js';
 import { dontFetch, loadLink, placeBooks, readLibrary, remoteFile, saveLink, takeNames, takeSource } from './zotero.js';
 import { askAbout, askNas, byFolder, compareNas, fetchFromNas, leaveOnNas, loadNas, nasCover, nasUrl, placeNas, readNas, saveNas, shapeOf } from './nas.js';
 import { fromFor, fromOf, relay } from './leaves.js';
+import { sameMarks } from './notes.js';
+import { Sync } from './sync.js';
 import { canvasToBlob, openPdf, openRemotePdf, readMeta, readOutline, renderPageToCanvas, samplePages, TONE_V } from './pdfdoc.js';
 import { COVER_V, coverCut, judgeCover } from './cover.js';
 import { GROUPS, ORDERS, authorName, layout as arrangeLayout, onPlanks, titleKey, sortBooks, loadShelves, saveShelves, reconcileShelves, newShelfId, seedManualOrder, orderBetween } from './arrange.js';
@@ -141,6 +143,7 @@ class App {
     this.reader = new Reader(this);
     this.lighting = new Lighting(this);
     this.magnifier = new Loupe();
+    this.sync = new Sync(this);
     this.shelf.onSelect = (e) => this.onSelect(e);
     this.setTheme(null, true);
     this.ui.setSortLabel(this.arrangeLabel());
@@ -153,6 +156,8 @@ class App {
     this.ui.syncLight(this.lighting);
     store.persist();
     if (this.shelf.rows.length > 3) this.enterHall(true); // (a library of some size: all of it first)
+    store.onOtherTab((news) => this.fromOtherTab(news));
+    this.sync.start(); // (before the books of the NAS: most of what comes is for those)
     this.findZotero();
     this.watchZotero();
     this.findNas();
@@ -637,6 +642,114 @@ class App {
     clearTimeout(this.turnSaveT);
     if (this.turnSave) this.turnSave();
     this.reader.saveNow();
+  }
+
+  // ---------------------------------------------------------------- the same on every device (sync.js)
+  /** A book as it is now: the open one is the reader's own object, whatever the library was loaded into meanwhile. */
+  liveMeta(id) {
+    return this.isReading(id) ? this.reader.meta : this.metas.find((m) => m.id === id);
+  }
+  isReading(id) {
+    return !!(this.reader.active && this.reader.meta && this.reader.meta.id === id);
+  }
+
+  /** The marks of a book that is open are in the reader's hands: { ink }, once they are loaded; else null. */
+  async inkOf(id) {
+    const of = () => (this.isReading(id) && this.reader.ink && this.reader.ink.bookId === id ? this.reader.ink : null);
+    const ink = of();
+    if (!ink) return null;
+    await ink.ready;
+    return of() === ink ? { ink } : null;
+  }
+  async marksOn(id, page) {
+    const open = await this.inkOf(id);
+    return open ? open.ink.marks.get(page) || [] : store.pageMarks(id, page);
+  }
+  async hasMarks(id) {
+    const open = await this.inkOf(id);
+    return open ? open.ink.count() > 0 : (await store.getMarks(id)).size > 0;
+  }
+  /** fn(strokes) → the new ones. True if that made a difference. */
+  async changeMarks(id, page, fn) {
+    const change = (now) => {
+      const next = fn(now);
+      return sameMarks(now, next) ? null : next;
+    };
+    const open = await this.inkOf(id);
+    if (!open) return store.changeMarks(id, page, change);
+    const next = change(open.ink.marks.get(page) || []);
+    if (!next) return false;
+    open.ink.take(page, next);
+    await store.putMarks(id, page, next);
+    return true;
+  }
+
+  /** May your place in this book be moved now? In an open one only if you are doing nothing in it. */
+  canFollow(id) {
+    const r = this.reader;
+    return !this.isReading(id) || (r.canTurn() && !r.tool && !r.finger && !r.zoomed && !r.flights.length && !r.ink.live && !r._saveT);
+  }
+  follow(id) {
+    if (!this.isReading(id)) return;
+    const { spread, side } = this.reader.meta;
+    if (spread === this.reader.s) return;
+    this.reader.goToSpread(spread, side ?? 0);
+    this.ui.toast('To where you were on another device', 3500);
+  }
+
+  /** What came from other devices is in the library: show it. `changed`: Map(book id → { flags, place, marks, pages }). */
+  async synced(changed) {
+    for (const [id, what] of changed) {
+      if (what.flags && this.isReading(id)) {
+        this.reader.syncFlags();
+        this.reader.updateBar();
+      }
+      const e = this.shelf.all.get(id);
+      if (what.flags && e && e !== this.shelf.hiddenEntry) this.shelf.syncMarkers(e);
+    }
+    const all = [...changed.values()];
+    if (all.some((w) => w.marks)) this.marks = await store.countMarks().catch(() => this.marks);
+    // (do the books stand otherwise now?)
+    if (all.some((w) => w.pages || (w.place && ['recent', 'progress'].includes(this.sort)) || (w.marks && this.sort === 'marked')) || (this.group === 'status' && all.some((w) => w.place))) this.restand();
+    this.invalidate();
+  }
+
+  /** Stand the books again as soon as nobody has one in hand. */
+  restand() {
+    clearTimeout(this.restandT);
+    if (this.reader.isOpen) this.libraryDirty = true;
+    else if (this.shelf.lift || this.ui.panelMode || this.hall.walk || this.setting) this.restandT = setTimeout(() => this.restand(), 2000);
+    else {
+      const cur = this.currentMeta();
+      this.arrange(cur && cur.id);
+      this.invalidate();
+    }
+  }
+
+  /** Another tab changed something: from here on it is so in this one too. */
+  async fromOtherTab({ marks, books = [] }) {
+    if (marks) {
+      const [id, page] = marks;
+      const open = await this.inkOf(id);
+      if (!open || open.ink.saveTimers.has(page)) return;
+      const now = await store.pageMarks(id, page);
+      if (!open.ink.saveTimers.has(page) && !sameMarks(now, open.ink.marks.get(page) || [])) open.ink.take(page, now);
+      return;
+    }
+    for (const { id, ...its } of books) {
+      const m = this.liveMeta(id);
+      if (!m) continue;
+      if (this.isReading(id)) {
+        if (fromOf(m) !== fromOf(its)) continue;
+        Object.assign(m, { bookmarks: its.bookmarks, flagNames: its.flagNames }); // (each its own place)
+        this.reader.syncFlags();
+        this.reader.updateBar();
+      } else {
+        Object.assign(m, its);
+        const e = this.shelf.all.get(id);
+        if (e) this.shelf.syncMarkers(e);
+      }
+    }
   }
 
   // ---------------------------------------------------------------- your shelves
@@ -1434,7 +1547,8 @@ class App {
     for (const { meta, book } of diff.placed) stand(meta, book);
     for (const m of diff.changed) {
       // (its cover is to be seen anew)
-      for (const k of ['coverV', 'cut', 'from', 'outline', 'pageTone', 'inner']) delete m[k];
+      relay(m, 1);
+      for (const k of ['coverV', 'cut', 'outline', 'pageTone', 'inner', 'set']) delete m[k];
       if (m.look.coverMode === 'image') m.look = chooseLook(m.id, m.nas.title, null);
     }
     const ids = new Set(this.metas.map((m) => m.id));
@@ -1507,8 +1621,20 @@ class App {
       said = performance.now();
       this.ui.toast(meta.title, 60000, k);
     };
-    let pdf = await fetchFromNas(meta, (k) => show(meta.epub ? k / 3 : k));
-    if (meta.epub) pdf = await this.setInType(meta, pdf, (k) => show((1 + 2 * k) / 3));
+    // (an e-book gets the pages it has on your other devices, or else is set in type here)
+    const there = meta.epub ? await this.sync.pagesFor(meta) : null;
+    let pdf;
+    if (there) {
+      ({ pdf } = there);
+      await this.takePages(meta, pdf, there.cover);
+      meta.set = there.id;
+    } else {
+      pdf = await fetchFromNas(meta, (k) => show(meta.epub ? k / 3 : k));
+      if (meta.epub) {
+        pdf = await this.setInType(meta, pdf, (k) => show((1 + 2 * k) / 3));
+        delete meta.set;
+      }
+    }
     this.ui.hideToast();
     try {
       await store.putFile(meta.id, pdf);
@@ -1524,18 +1650,22 @@ class App {
   /** An EPUB or a Kindle book from the NAS becomes a PDF (typeset.js); only now it is known how many pages it has. */
   async setInType(meta, file, step) {
     const { pdf, cover } = await typeset(await openEbook(file), step);
+    await this.takePages(meta, pdf, cover);
+    return pdf;
+  }
+
+  /** An e-book gets these pages. `cover`: the first is its cover. */
+  async takePages(meta, pdf, cover) {
     const doc = await openPdf(pdf);
     try {
       const { pages, aspect, pageW, pageH, coverAspect } = await readMeta(doc, meta.fileName);
       const outline = (await readOutline(doc)).slice(0, 400);
       if (meta.coverV == null) await this.dressAs(meta, await renderPageToCanvas(doc, 1, 1024, Math.round(1024 / coverAspect)), cover);
       Object.assign(meta, { pages, aspect, pageW, pageH, outline, size: pdf.size, epub: EPUB_V, cut: cover ? 2 : 1 });
-      delete meta.from;
-      if (fromFor(meta) > 1) meta.from = fromFor(meta);
+      relay(meta, fromFor(meta)); // (it may have flags already, from another device)
     } finally {
       doc.destroy();
     }
-    return pdf;
   }
 
   /**
