@@ -12,6 +12,8 @@ services:
     environment:
       BOOKS_DIR: ${BOOKS_PATH:+/books}
       CACHE_DIR: /data
+      # je notities, markeringen, bladwijzers en leesposities
+      NOTES_DIR: /data
     volumes:
       # je map met boeken, alleen-lezen (BOOKS_PATH in .env)
       - type: bind
@@ -23,7 +25,7 @@ services:
     # Bewust geen "ports": Folio heeft zelf geen login, enkel Caddy mag eraan.
 
 volumes:
-  folio-data:
+  folio-data: # hier staan je notities: niet weggooien (dus geen "docker compose down -v")
 
 networks:
   caddy:

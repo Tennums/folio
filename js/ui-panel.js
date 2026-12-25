@@ -248,6 +248,14 @@ export class PanelUI {
     return `<section><div class="line"><span>NAS</span><span style="display:flex;align-items:center"><span class="quiet">${n} ${n === 1 ? 'book' : 'books'}, seen ${esc(when)}</span><button type="button" class="ib" id="st-nas" aria-label="Refresh the NAS" title="Refresh the NAS">${ICON.reset}</button></span></div>${left ? `<button type="button" class="btn" id="st-nas-back">Bring back what you removed (${left})</button>` : ''}</section>`;
   }
 
+  /** Marks, flags and places on the server beside this Folio (sync.js): when all was in order last, or what is the matter. */
+  syncLine() {
+    const { at, trouble, unsent } = this.app.sync;
+    const day = new Date(at);
+    const when = day.toDateString() === new Date().toDateString() ? day.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : day.toLocaleDateString();
+    return `<section><div class="line"><span>Notes</span><span style="display:flex;align-items:center"><span class="quiet">${at ? `on your server, ${esc(when)}` : 'only here for now'}</span><button type="button" class="ib" id="st-sync" aria-label="Sync now" title="Sync now">${ICON.reset}</button></span></div>${trouble ? `<p class="quiet">${esc(trouble)}.${unsent ? ' What you wrote is kept here and sent later.' : ''}</p>` : ''}</section>`;
+  }
+
   openSettings(tab = 'app') {
     const app = this.app;
     const body = this.openPanel(
@@ -260,6 +268,7 @@ export class PanelUI {
          <div class="line"><span>Strong shine-through</span><button type="button" class="switch" id="st-through" role="switch" aria-checked="${app.strongThrough}" aria-label="The other side’s print shows through more strongly"></button></div></section>
          <section><h3>New books</h3><div class="kinds" id="st-bind" role="radiogroup" aria-label="Binding for new books">${this.kinds(defaultBinding(), '#6b2238')}</div></section>
          <section><div class="line"><span>Storage</span><span class="quiet" id="st-storage"></span></div><div class="meter"><i id="st-bar"></i></div><div class="line" style="margin-top:6px"><span>Backup</span><span style="display:flex"><button type="button" class="ib" id="st-save" aria-label="Save everything in one file" title="Save everything in one file"${app.metas.length ? '' : ' disabled'}>${ICON.keep}</button><button type="button" class="ib" id="st-back" aria-label="Bring a backup back" title="Bring a backup back">${ICON.bring}</button></span></div><p class="quiet" id="st-keep" hidden>Add Folio to the Home Screen to keep your books safe.</p></section>
+         ${app.sync.on === false ? '' : `<div id="st-synced">${this.syncLine()}</div>`}
          ${app.nasAt ? this.nasLines() : ''}
        </div>
        <div data-pane="help">${HOW}</div>`,
@@ -278,6 +287,15 @@ export class PanelUI {
     });
     const nas = (id, back) => body.querySelector(id)?.addEventListener('click', () => (this.closePanel(), app.refreshNas(back)));
     nas('#st-nas', false);
+    body.querySelector('#st-synced')?.addEventListener('click', async (e) => {
+      const b = e.target.closest('#st-sync');
+      if (!b) return;
+      b.disabled = true;
+      app.saveNow();
+      await app.sync.now();
+      const box = document.getElementById('st-synced');
+      if (box) box.innerHTML = this.syncLine();
+    });
     nas('#st-nas-back', true);
     body.querySelector('#st-save').addEventListener('click', () => app.backUp());
     body.querySelector('#st-back').addEventListener('click', () => $('backup-input').click());
@@ -400,7 +418,7 @@ export class PanelUI {
          <section><div class="covers" id="d-covers"></div></section>
          <section><h3>Paper</h3><div id="pe-book"></div><button type="button" class="btn" data-act="paper-lib"${meta.paper ? '' : ' hidden'}>Like the others</button></section>
          <section><p class="quiet">${esc(meta.fileName || '')}<br>${bytes(meta.size)}, ${meta.pages} pages</p>
-           <div class="confirm" style="margin-top:12px"><button type="button" class="btn" data-act="export" aria-label="Export the PDF with its marks" title="Export the PDF with its marks" style="flex:1">${ICON.share}</button><div style="flex:1">${binRow('remove', 'Remove the book', 'Remove it, with its marks')}</div></div></section>
+           <div class="confirm" style="margin-top:12px"><button type="button" class="btn" data-act="export" aria-label="Export the PDF with its marks" title="Export the PDF with its marks" style="flex:1">${ICON.share}</button><div style="flex:1">${binRow('remove', 'Remove the book', app.sync.on ? 'Remove it from this device; your notes stay on your server' : 'Remove it, with its marks')}</div></div></section>
        </div>`,
     );
     $('panel-name').textContent = meta.title;
