@@ -124,17 +124,21 @@ export function nasNames(meta, book) {
   return changed;
 }
 
-/** The place in a series it has in the folder, and which text goes with it (nas.said; nas.read: the one that is here). */
+/** The place in a series and the tags it has in the folder, and which text goes with it (nas.said; nas.read: the one that is here). */
 function nasAbout(meta, book) {
   const { nas } = meta;
   const [a, b] = [meta.series, book.series];
   const other = b ? !a || a.name !== b.name || a.index !== b.index : !!(a && nas.series);
   if (other && b) (meta.series = b), (nas.series = true);
   else if (other) delete meta.series, delete nas.series;
+  const [x, y] = [meta.tags, book.tags];
+  const tags = y ? !x || x.join('\n') !== y.join('\n') : !!(x && nas.tags);
+  if (tags && y) (meta.tags = y), (nas.tags = true);
+  else if (tags) delete meta.tags, delete nas.tags;
   const text = (nas.said || '') !== (book.said || '');
   if (text) nas.said = book.said;
   if (!book.said && nas.read) delete meta.blurb, delete nas.read;
-  return { other, text };
+  return { other, tags, text };
 }
 
 /**
@@ -144,11 +148,12 @@ function nasAbout(meta, book) {
  *   placed  [{ meta, book }] those that lie in another folder now, or were here already from elsewhere
  *   changed metas whose file is another one now, and that you never opened
  *   series  metas that got another place in a series
+ *   tags    metas with other tags
  *   renamed, touched   metas: with another name; everything that wants saving
  *   lost    metas that are gone from the folder and that you never opened
  */
 export function compareNas(metas, lib, gone = []) {
-  const out = { fresh: [], placed: [], changed: [], series: [], renamed: [], touched: [], lost: [] };
+  const out = { fresh: [], placed: [], changed: [], series: [], tags: [], renamed: [], touched: [], lost: [] };
   const left = new Set(gone);
   const inFolder = new Map(lib.books.map((b) => [b.id, b]));
   const byId = new Map(metas.filter((m) => m.nas).map((m) => [m.nas.id, m]));
@@ -166,7 +171,8 @@ export function compareNas(metas, lib, gone = []) {
       }
       const about = nasAbout(mine, book);
       if (about.other) out.series.push(mine);
-      if (names || other || about.other || about.text) out.touched.push(mine);
+      if (about.tags) out.tags.push(mine);
+      if (names || other || about.other || about.tags || about.text) out.touched.push(mine);
       continue;
     }
     if (left.has(book.id)) continue;
@@ -176,7 +182,9 @@ export function compareNas(metas, lib, gone = []) {
       if (same.nas && (inFolder.has(same.nas.id) || same.fresh)) continue;
       const moved = !!same.nas;
       same.nas = { ...same.nas, id: book.id, title: moved ? same.nas.title : book.title, author: moved ? same.nas.author : book.author };
-      if (nasAbout(same, book).other) out.series.push(same);
+      const about = nasAbout(same, book);
+      if (about.other) out.series.push(same);
+      if (about.tags) out.tags.push(same);
       out.touched.push(same);
       if (moved && nasNames(same, book)) out.renamed.push(same);
       if (moved || !same.shelf) out.placed.push({ meta: same, book });

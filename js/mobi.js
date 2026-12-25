@@ -6,7 +6,7 @@
 // its beginning it leads to. The newer one (KF8, an AZW3) is an EPUB taken apart: every chapter a skeleton, with the pieces
 // that go into it. Many files hold the same book in both; then the newer is read.
 
-import { blurbOf, pictureOf, plainText } from './epub.js';
+import { blurbOf, pictureOf, plainText, tagsOf } from './epub.js';
 
 const NONE = 0xffffffff;
 const COMING = 64; // records of text fetched at a time
@@ -507,12 +507,14 @@ export async function openMobi(file) {
   }
   if (!raw.trim()) throw new Error('There is nothing to read in this Kindle book');
   const about = (h.said.get(103) || []).map((s) => blurbOf(h.decode(s)))[0];
+  const tags = tagsOf(h.text(105));
   const names = h.text(100).filter((n) => !/^(unknown|onbekend)$/i.test(n));
   return {
     title: h.text(503)[0] || plainText(h.name),
     author: names.join('; '),
     sort: '',
     ...(about && { blurb: about }),
+    ...(tags.length && { tags }),
     lang: h.text(524)[0] || '',
     fixed,
     types: new Map(texts.filter(([, s]) => SVG.test(s)).map(([path]) => [path, 'image/svg+xml'])),

@@ -4,6 +4,7 @@
 // stores
 //   books  { id, title, author, pages, aspect, size, fileName, addedAt, openedAt, spread (leaves on the left), from, cut (leaves.js), bookmarks[], look{}, outline?,
 //            shelf?, shelfName? (one of your shelves), order? (your own order),
+//            series?, blurb?, tags? (what an e-book or Calibre says of it),
 //            epub? (typeset.js), set? (how its pages were set: sync.js),
 //            zotero?, people? (zotero.js), nas?, away? (nas.js) }
 //   files  { id, blob }                 — the original PDF (of a book on the NAS: once you have opened it)

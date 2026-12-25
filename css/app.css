@@ -543,6 +543,20 @@ body[data-mode='reading'][data-chrome='hidden'][data-tool] #tray-mini {
 #ap-shelves {
   margin-top: 8px;
 }
+#ap-tags {
+  margin-top: 8px;
+  min-width: 248px;
+  max-height: 264px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  contain: inline-size;
+}
+#ap-tags .rows {
+  margin: 0;
+}
+#ap-tags .quiet {
+  padding: 8px 10px;
+}
 
 /* light and room */
 #light-pop {

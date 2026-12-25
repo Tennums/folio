@@ -1,6 +1,7 @@
 // Adding books, and how they stand: grouped, in which order, on which of your own shelves.
 import { ICON, nameIt } from './icons.js';
 import { GROUPS, ORDERS } from './arrange.js';
+import { placeTags } from './tags.js';
 import { $, choose, esc, typing } from './ui-common.js';
 import { collectionTree, loadLink, readLibrary } from './zotero.js';
 
@@ -169,6 +170,31 @@ export class ShelfUI {
         this.openShelfPanel(app.shelf.rows[ri] || { shelfId: s.id, label: s.name });
       });
     }
+    this.syncTags();
     this.placePop();
+  }
+
+  /** Which tags have a bookcase. */
+  syncTags() {
+    const { app } = this;
+    const box = $('ap-tags');
+    const was = box.scrollTop;
+    box.hidden = app.group !== 'tags';
+    if (box.hidden) return void (box.innerHTML = '');
+    const { tags } = placeTags(app.metas, app.tags);
+    const own = app.tags.off.length + app.tags.on.length > 0;
+    // (what only one book has stays out of the list, unless it has a bookcase)
+    const list = tags.filter((t) => t.on || t.count > 1);
+    box.innerHTML = tags.length
+      ? `<ul class="rows checks">${list.map((t) => `<li><label><input type="checkbox" data-tag="${esc(t.key)}"${t.on ? ' checked' : ''}><span class="tick" aria-hidden="true">${ICON.check}</span><span class="w">${esc(t.label)}</span><span class="n">${t.count}</span></label></li>`).join('')}</ul>${own ? '<button type="button" class="btn" data-act="auto">Choose for me</button>' : ''}`
+      : '<p class="quiet">None of your books has a tag</p>';
+    box.scrollTop = was;
+    const set = (key) => {
+      app.setTag(key);
+      this.syncArrangePop();
+      if (key != null) box.querySelector(`[data-tag="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+    };
+    for (const c of box.querySelectorAll('[data-tag]')) c.addEventListener('change', () => set(c.dataset.tag));
+    box.querySelector('[data-act="auto"]')?.addEventListener('click', () => set(null));
   }
 }

@@ -127,7 +127,7 @@ removed* in de instellingen.
 - **Mappen worden kasten.** Elke map op het hoogste niveau is een kast (of meer kasten naast elkaar als ze vol is), de
   mappen eronder zijn de secties op de planken. Losse bestanden komen in *Books*. Zijn er heel veel kleine mappen, zoals
   een map per auteur, dan staan ze per letter samen.
-- **Calibre:** staat er een `metadata.opf` naast het boek, dan komen titel, auteur, reeks en korte inhoud daaruit. Pas je
+- **Calibre:** staat er een `metadata.opf` naast het boek, dan komen titel, auteur, reeks, tags en korte inhoud daaruit. Pas je
   die aan in Calibre, dan neemt Folio dat over bij de volgende keer dat het de map bekijkt. Zonder `metadata.opf` gebruikt
   Folio wat er in de EPUB of het Kindle-boek zelf staat.
   - De boeken van een reeks staan naast elkaar, in de volgorde van de reeks, als je sorteert op toegevoegd, titel of
@@ -161,6 +161,25 @@ toestel, en bewaart dat resultaat. Vanaf dan werkt alles zoals bij een PDF: mark
 Vanaf vier planken opent Folio met de hele bibliotheek: één wand van aaneengesloten kasten, met pilasters en een kroonlijst zoals in een klassieke bibliotheek. Sleep of scroll om erlangs te lopen, zoom
 met de `+` en `-` of met twee vingers, en kies onderaan een kast om er recht naartoe te gaan. Klik op een boek en je
 loopt tot bij zijn plank; van daaruit open je het. Met `Esc` of de knop met de kast ga je weer achteruit.
+
+### Kasten volgens je Calibre-tags
+
+Klik op de knop met de twee pijltjes en kies onder *Group* voor **Tag**. Elk onderwerp krijgt dan een kast, of een plank in een
+gedeelde kast als er weinig boeken bij horen. Met *My shelves* sta je weer bij je mappen; daar verandert niets aan.
+
+- **Elk boek staat op één plaats**, ook als het meerdere tags heeft. Folio begint bij de tag met de meeste boeken en verdeelt
+  zo de rest. Een tag die op meer dan de helft van je boeken staat, zoals *Fictie*, komt pas als laatste aan de beurt.
+- **Zelf kiezen:** onder de volgordes staat de lijst met je tags. Vink er een uit en die krijgt geen kast meer; de boeken gaan
+  naar een andere tag die ze hebben. Vink er een aan en die krijgt altijd een kast, vóór de andere. *Choose for me* zet
+  alles terug.
+- De boeken van een reeks blijven samen, ook als hun tags verschillen.
+- Tags met te weinig boeken (minder dan drie, bij een grote bibliotheek tot twaalf) staan samen in *Other subjects*, boeken
+  zonder tag in *No tag*.
+- Hiërarchische tags zoals `Geschiedenis.Oudheid` of `Fiction / Fantasy` worden een kast met secties.
+- Pas je tags aan in Calibre, dan verhuist het boek bij de volgende keer dat Folio de map bekijkt. Folio schrijft zelf
+  niets naar Calibre.
+- Zoeken in je boekenlijst vindt ook tags, en de details van een boek tonen ze.
+- Je keuze geldt per toestel, zoals de rest van de inrichting.
 
 ## Bijwerken
 

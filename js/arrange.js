@@ -5,17 +5,19 @@
 //          'letter'  sections by the title's first letter
 //          'status'  reading now · not started · finished
 //          'shelves' your own shelves, stacked as a bookcase (one shelf per book)
+//          'tags'    a bookcase for every subject (tags.js)
 //   order  'added' · 'recent' · 'title' · 'author' · 'colour' · 'size' · 'progress' · 'marked' · 'manual'
 //
 // In the first, third and fourth of these orders the books of a series stay together, in its own order.
 //
-// The first four give one row with sections (labels on the shelf's edge); 'shelves' gives a bookcase, a row
-// per shelf, each shelf in its own sections if its books carry one (an added folder's subfolders). The order
+// The first four give one row with sections (labels on the shelf's edge); 'shelves' and 'tags' give a bookcase, a row
+// per shelf or subject, each in its own sections if its books carry one (an added folder's subfolders). The order
 // applies inside each section or shelf. Your shelves themselves are kept here too
 // (names and order in localStorage; each book carries its shelf's id and name, so a book always finds its
 // shelf again).
 
 import { readTo } from './leaves.js';
+import { placeTags } from './tags.js';
 import { hexToRgb } from './textures.js';
 
 export const GROUPS = [
@@ -23,6 +25,7 @@ export const GROUPS = [
   { key: 'author', label: 'Author', title: 'BY AUTHOR' },
   { key: 'letter', label: 'Letter', title: 'A–Z' },
   { key: 'status', label: 'Status', title: 'BY STATUS' },
+  { key: 'tags', label: 'Tag', title: 'BY TAG' },
   { key: 'shelves', label: 'My shelves', title: 'MY SHELVES' },
 ];
 export const ORDERS = [
@@ -199,13 +202,17 @@ export function newShelfId() {
  * What stands where. Returns { mode: 'row' | 'case', rows: [{ key, label, metas, sections }] } where sections
  * are [{ label, from, to }] (indices into metas, `to` exclusive), only for grouped rows.
  */
-export function layout(metas, { group = 'none', order = 'added', reverse = false, shelves = [], marks = new Map() } = {}) {
+export function layout(metas, { group = 'none', order = 'added', reverse = false, shelves = [], tags = {}, marks = new Map() } = {}) {
   const sort = (list) => sortBooks(list, order, reverse, marks);
   if (group === 'shelves') {
     const rows = shelves.map((s) => shelfRow(s, metas.filter((m) => m.shelf === s.id), sort));
     const loose = metas.filter((m) => !m.shelf || !shelves.some((s) => s.id === m.shelf));
     if (loose.length || !rows.length) rows.push({ key: 'shelf:none', shelfId: null, label: shelves.length ? 'Not on a shelf' : 'All books', metas: sort(loose) });
     return { mode: 'case', rows };
+  }
+  if (group === 'tags') {
+    const { rows, sectionOf } = placeTags(metas, tags);
+    return { mode: 'case', rows: rows.map((r) => ({ key: r.key, label: r.label, named: true, ...inSections(r.metas, sort, sectionOf) })) };
   }
   if (group === 'none') return { mode: 'row', rows: [{ key: 'all', label: '', metas: sort(metas), sections: null }] };
 
@@ -259,13 +266,13 @@ export function layout(metas, { group = 'none', order = 'added', reverse = false
 }
 
 /**
- * One of your shelves, in its sections (a folder's subfolders, or named by hand): books with no section stand
+ * The books of a shelf in its sections (a folder's subfolders, or named by hand): those with no section stand
  * first, unlabelled, then the sections by name ("01 …", "02 …" in number order). The order applies inside each.
  */
-function shelfRow(s, list, sort) {
+function inSections(list, sort, sectionOf) {
   const bySec = new Map();
   for (const m of list) {
-    const k = (m.section || '').trim();
+    const k = sectionOf(m);
     if (!bySec.has(k)) bySec.set(k, []);
     bySec.get(k).push(m);
   }
@@ -278,8 +285,11 @@ function shelfRow(s, list, sort) {
     metas.push(...inner);
   }
   const named = sections.some((x) => x.label);
-  return { key: `shelf:${s.id}`, shelfId: s.id, label: s.name, metas, sections: named ? sections : null, editableSections: true };
+  return { metas, sections: named ? sections : null };
 }
+
+/** One of your shelves. */
+const shelfRow = (s, list, sort) => ({ key: `shelf:${s.id}`, shelfId: s.id, label: s.name, ...inSections(list, sort, (m) => (m.section || '').trim()), editableSections: true });
 
 /**
  * The same books on planks of a bookcase, none longer than `wide`: a row that is longer goes on on the next plank, as it
