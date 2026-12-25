@@ -83,6 +83,7 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
         ...names,
         ...(epub && epub.series && { series: epub.series }),
         ...(epub && epub.blurb && { blurb: epub.blurb }),
+        ...(epub && epub.tags && { tags: epub.tags }),
         pages: m.pages,
         aspect: m.aspect,
         pageW: m.pageW,

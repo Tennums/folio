@@ -63,8 +63,8 @@ async function look(path, name) {
 async function lookEbook(path, name) {
   const book = await openEbook(await openAsBlob(path));
   const { pages, width } = await estimate(book);
-  const { title, author, sort, series, blurb, print } = book;
-  return { title: title || prettyFileName(name), author, ...(sort && { sort }), ...(series && { series }), ...(blurb && { blurb }), pages, aspect: width / PAGE.h, pageW: width, pageH: PAGE.h, print, epub: 1 };
+  const { title, author, sort, series, blurb, tags, print } = book;
+  return { title: title || prettyFileName(name), author, ...(sort && { sort }), ...(series && { series }), ...(blurb && { blurb }), ...(tags && { tags }), pages, aspect: width / PAGE.h, pageW: width, pageH: PAGE.h, print, epub: 1 };
 }
 
 parentPort.on('message', async ({ i, path, name }) => {

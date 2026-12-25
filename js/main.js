@@ -19,6 +19,7 @@ import { makeBackup, openBackup, restoreBackup } from './backup.js';
 import { importFiles, exportAnnotated, folderShelves, filesFromDrop, knownCover } from './library.js';
 import { EPUB_V, openEbook, typeset } from './typeset.js';
 import { dontFetch, loadLink, placeBooks, readLibrary, remoteFile, saveLink, takeNames, takeSource } from './zotero.js';
+import { loadTags, saveTags, toggleTag } from './tags.js';
 import { askAbout, askNas, byFolder, compareNas, fetchFromNas, leaveOnNas, loadNas, nasCover, nasUrl, placeNas, readNas, saveNas, shapeOf } from './nas.js';
 import { fromFor, fromOf, relay } from './leaves.js';
 import { sameMarks } from './notes.js';
@@ -110,6 +111,7 @@ class App {
     this.plank = pref('plank', 'none');
     this.ownPlank = pref('plank', null) != null; // (you chose it)
     this.shelves = loadShelves();
+    this.tags = loadTags(); // which of them have a bookcase
     this.marks = new Map();
     this.libraryPaper = loadLibraryPaper(); // the paper of every book that hasn't one of its own
     this.livingWear = loadLivingWear(); // books wear as you read them (an option in Settings)
@@ -475,7 +477,7 @@ class App {
 
   /** Stand the books on the shelf as the current grouping and order say. */
   arrange(selectId = null, { animate = false } = {}) {
-    const L = arrangeLayout(this.metas, { group: this.group, order: this.sort, reverse: this.reverse, shelves: this.shelves, marks: this.marks });
+    const L = arrangeLayout(this.metas, { group: this.group, order: this.sort, reverse: this.reverse, shelves: this.shelves, tags: this.tags, marks: this.marks });
     const wide = (m) => bookDims(m.pages, m.aspect, this.paperFor(m).calRel, fromOf(m)).T * SHELF_SCALE + SPINE_GAP;
     this.shelf.setLayout(onPlanks(L, wide, { wide: PLANK_WIDE, gap: SECTION_GAP }), selectId, { animate: animate && !this.hall.on });
     // (bookcases are of oak, unless you want them otherwise)
@@ -822,6 +824,13 @@ class App {
     if (!books.length || v === from) return;
     for (const m of books) m.section = v;
     await store.putBooks(books);
+    this.relayout();
+  }
+
+  /** Give a tag a bookcase or take it away; null: as Folio shares them out. */
+  setTag(key) {
+    this.tags = key == null ? { off: [], on: [] } : toggleTag(this.metas, this.tags, key);
+    saveTags(this.tags);
     this.relayout();
   }
 
@@ -1563,12 +1572,13 @@ class App {
         author: book.author,
         ...shapeOf(book),
         ...(book.series && { series: book.series }),
+        ...(book.tags && { tags: book.tags }),
         addedAt: now + i,
         openedAt: 0,
         spread: 0,
         bookmarks: [],
         look: chooseLook(id, book.title, null),
-        nas: { id: book.id, title: book.title, author: book.author, ...(book.series && { series: true }), ...(book.said && { said: book.said }) },
+        nas: { id: book.id, title: book.title, author: book.author, ...(book.series && { series: true }), ...(book.tags && { tags: true }), ...(book.said && { said: book.said }) },
         away: true,
         ...(order != null && { order: order++ }),
       };
@@ -1589,7 +1599,7 @@ class App {
       this.group = 'shelves';
       setPref('group', this.group);
     }
-    if (added.length || diff.lost.length || diff.placed.length || diff.changed.length || diff.series.length) {
+    if (added.length || diff.lost.length || diff.placed.length || diff.changed.length || diff.series.length || (diff.tags.length && this.group === 'tags')) {
       this.ui.setCount(this.metas.length);
       if (this.reader.isOpen) this.libraryDirty = true;
       else {
@@ -1603,7 +1613,7 @@ class App {
     const all = lib.books.length + lib.left;
     if (lib.left) this.ui.toast(`Looking through the NAS: ${lib.books.length} of ${all}`, NAS_SOON + 4e3, lib.books.length / all);
     else if (asked) {
-      const said = [[added, 'new'], [diff.placed, 'moved'], [diff.changed, 'changed'], [diff.renamed, 'renamed'], [diff.series, 'with another place in a series'], [diff.lost, 'gone']].filter(([l]) => l.length).map(([l, w]) => `${l.length} ${w}`);
+      const said = [[added, 'new'], [diff.placed, 'moved'], [diff.changed, 'changed'], [diff.renamed, 'renamed'], [diff.series, 'with another place in a series'], [diff.tags, 'with other tags'], [diff.lost, 'gone']].filter(([l]) => l.length).map(([l, w]) => `${l.length} ${w}`);
       if (!said.length && lib.books.length) said.push('nothing has changed');
       if (lib.unread) said.push(`${lib.unread} can’t be read`);
       this.ui.toast(lib.error || (lib.busy ? 'Still looking through the NAS: what is new comes in by itself' : said.length ? `On the NAS: ${said.join(', ')}` : 'There are no PDFs or e-books in the folder on the NAS'), lib.error ? 6000 : 4500);
@@ -2109,6 +2119,7 @@ class App {
     const hit = this.shelf.pick(this.ndc(e.clientX, e.clientY));
     if (!hit) return;
     if (hit.tab) return void this.shelf.select(hit.tab.section.from);
+    if (hit.plate && hit.plate.row.named) return void this.ui.toggleArrangePop(true);
     if (hit.plate) return void this.ui.openShelfPanel(hit.plate.row);
     if (hit.entry.row !== this.shelf.r) {
       // a book on another shelf of the bookcase: go there

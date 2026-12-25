@@ -68,7 +68,14 @@ function seriesOf(xml) {
   return { name, index: Number.isFinite(n) ? n : null };
 }
 
-/** What Calibre or an EPUB says about a book in its OPF: { title, author, sort: "Verne, Jules", series, blurb }, as far as it is there. */
+/** What a book is filed under, each once. (A comma divides them, as in Calibre.) */
+export function tagsOf(names) {
+  const seen = new Map();
+  for (const t of names.flatMap((n) => plainText(n).split(/[,;]/)).map((n) => n.trim().slice(0, 80))) if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t);
+  return [...seen.values()].slice(0, 40);
+}
+
+/** What Calibre or an EPUB says about a book in its OPF: { title, author, sort: "Verne, Jules", series, blurb, tags }, as far as it is there. */
 export function readOpf(xml) {
   const title = /<dc:title\b[^>]*>([\s\S]*?)<\/dc:title>/i.exec(xml);
   const all = [...xml.matchAll(/<dc:creator\b([^>]*)>([\s\S]*?)<\/dc:creator>/gi)].map(([, attrs, name]) => ({
@@ -82,7 +89,8 @@ export function readOpf(xml) {
   // (the web page is written out as text there: &lt;p&gt; …)
   const blurb = about ? blurbOf(/<!\[CDATA\[|</.test(about[1]) ? about[1].replace(/<!\[CDATA\[|\]\]>/g, '') : plainText(about[1])) : '';
   const series = seriesOf(xml);
-  return { title: title ? plainText(title[1]) : '', author: names.join('; '), sort: names.length ? makers[0].sort : '', ...(series && { series }), ...(blurb && { blurb }) };
+  const tags = tagsOf([...xml.matchAll(/<dc:subject\b(?:[^>]*[^>/])?>([\s\S]*?)<\/dc:subject>/gi)].map((m) => m[1]));
+  return { title: title ? plainText(title[1]) : '', author: names.join('; '), sort: names.length ? makers[0].sort : '', ...(series && { series }), ...(blurb && { blurb }), ...(tags.length && { tags }) };
 }
 
 /** Text as it was written: by its first bytes, what it says of itself, or else UTF-8. */

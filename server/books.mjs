@@ -15,8 +15,9 @@ const REST = 5 * 60e3; // (ms) between two walks through the folder
 const AT_ONCE = 3; // books looked into at a time
 const PATIENCE = 90e3; // (ms) for one book
 const SAVE_EVERY = 200;
-const V = 2; // of what is kept about a book
-const fits = (b) => b.v === V || (b.v === 1 && !!b.about && !b.about.epub); // (since 2 an e-book also says what it is about)
+const V = 3; // of what is kept about a book
+// (since 2 an e-book also says what it is about, since 3 its tags; where Calibre says so there is no need to look again)
+const fits = (b, opf) => b.v === V || (!!b.about && !b.about.epub) || (b.v === 2 && (!!opf || !b.about));
 // what a NAS and its computers leave lying about
 const JUNK = /^(?:[.@#~]|\$RECYCLE\.BIN$|System Volume Information$|__MACOSX$|lost\+found$)/i;
 const OTHERS = /\.(kfx|djvu|cbz|cbr|fb2)$/i;
@@ -136,8 +137,8 @@ export class Books {
       const s = await lstat(join(this.dir, f.path)).catch(() => null);
       if (!s) return;
       const was = this.known.get(f.path);
-      const same = was && fits(was) && !(retry && was.bad) && was.size === s.size && was.mtime === Math.floor(s.mtimeMs);
-      const b = { ...f, size: s.size, mtime: Math.floor(s.mtimeMs), ...(same && { v: V, about: was.about, bad: was.bad }) };
+      const same = was && fits(was, f.opf) && !(retry && was.bad) && was.size === s.size && was.mtime === Math.floor(s.mtimeMs);
+      const b = { ...f, size: s.size, mtime: Math.floor(s.mtimeMs), ...(same && { v: was.v, about: was.about, bad: was.bad }) };
       if (f.opf) {
         if (!opfs.has(f.opf)) opfs.set(f.opf, readFile(join(this.dir, f.opf), 'utf8').then(readOpf, () => null));
         b.calibre = await opfs.get(f.opf);
@@ -183,10 +184,11 @@ export class Books {
       const { title, author, sort, epub, pages, aspect, pageW, pageH, print } = b.about;
       const c = b.calibre || {};
       const series = b.calibre ? c.series : b.about.series; // (Calibre's word counts, also where it says nothing)
+      const tags = b.calibre ? c.tags : b.about.tags;
       const said = markOf(c) || markOf(b.about);
       const id = idOf(b.path);
       this.byId.set(id, b);
-      list.push({ id, file: b.name, dir: b.dir, title: c.title || title, author: c.author || author, ...((c.sort || sort) && { sort: c.sort || sort }), ...(series && { series }), ...(said && { said }), ...(epub && { epub }), pages, aspect, pageW, pageH, size: b.size, print: `${print}:${b.size}` });
+      list.push({ id, file: b.name, dir: b.dir, title: c.title || title, author: c.author || author, ...((c.sort || sort) && { sort: c.sort || sort }), ...(series && { series }), ...(tags && { tags }), ...(said && { said }), ...(epub && { epub }), pages, aspect, pageW, pageH, size: b.size, print: `${print}:${b.size}` });
     }
     this.list = list;
     this.stamp++;

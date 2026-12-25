@@ -465,6 +465,17 @@ export class Hall {
       c.units.add(r.unit);
       c.planks.push(this.layPlank(r, shelf.rows.indexOf(r)));
     }
+    // (subjects that share a case: each has its name where it begins)
+    for (const k of cases) {
+      if (k.units.size < 2) continue;
+      for (const { row, books, cards } of k.planks) {
+        if (!row.named || row.part || !books.length) continue;
+        const label = labelText(row.label);
+        const till = cards.length ? cards[0].x0 : Infinity;
+        if (till <= books[0].x) cards[0].label = `${label}: ${cards[0].label}`;
+        else cards.unshift({ label, x0: 0, x1: Math.max(...books.filter((b) => b.x < till).map((b) => b.x + b.w / 2)) });
+      }
+    }
     const old = this.cases;
     this.cases = cases;
     for (const k of cases) {
@@ -521,7 +532,7 @@ export class Hall {
 
   signOf(k) {
     const names = [];
-    for (const p of k.planks) if (p.row.shelfId || p.row.parts === 1) names.push(labelText(p.row.label || ''));
+    for (const p of k.planks) if (p.row.shelfId || p.row.named || p.row.parts === 1) names.push(labelText(p.row.label || ''));
     const own = [...new Set(names.filter(Boolean))];
     if (own.length) return own.length < 3 ? own.join(' · ') : `${own[0]} – ${own[own.length - 1]}`;
     const secs = k.planks.flatMap((p) => p.cards.map((s) => s.label));

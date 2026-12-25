@@ -44,7 +44,7 @@ const DECO_KEEP = 3; // shelves either way whose boards and labels are kept
 const BLACK = new THREE.Color(0);
 
 function newRow(src = {}) {
-  return { key: 'all', label: '', shelfId: null, entries: [], sections: null, editableSections: false, unit: 0, part: 0, parts: 1, p: 0, pTarget: 0, pv: { v: 0 }, selected: -1, deco: null, ...src };
+  return { key: 'all', label: '', shelfId: null, entries: [], sections: null, editableSections: false, named: false, unit: 0, part: 0, parts: 1, p: 0, pTarget: 0, pv: { v: 0 }, selected: -1, deco: null, ...src };
 }
 
 export class Shelf {
@@ -153,6 +153,7 @@ export class Shelf {
         entries,
         sections: lr.sections ? lr.sections.map((x) => ({ ...x })) : null,
         editableSections: !!lr.editableSections,
+        named: !!lr.named,
         unit: lr.unit ?? 0,
         part: lr.part ?? 0,
         parts: lr.parts ?? 1,
