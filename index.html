@@ -70,6 +70,7 @@
     <button type="button" id="rb-eraser" data-tool="eraser" aria-pressed="false"></button>
   </div>
   <div class="tray-more">
+    <button type="button" class="ib" id="rb-note" data-i="postit" data-n="Post-it" aria-pressed="false"></button>
     <button type="button" class="ib" id="rb-undo" data-i="undo" data-n="Undo" disabled></button>
     <button type="button" class="ib" id="rb-redo" data-i="redo" data-n="Redo" hidden></button>
     <button type="button" class="ib" id="rb-mag" data-i="glass" data-n="Reading glass" aria-pressed="false"></button>
@@ -114,10 +115,22 @@
   <button type="button" class="ib" data-act="cite" data-i="quote" data-n="Copy with its source"></button>
   <button type="button" class="ib" data-mark="yellow"><i class="dot"></i></button>
   <button type="button" class="ib" data-mark="pink"><i class="dot"></i></button>
+  <button type="button" class="ib" data-act="note" data-i="postit" data-n="Stick a post-it here"></button>
   <button type="button" class="ib" data-act="find" data-i="loupe" data-n="Find in this book"></button>
 </div>
 
 <div class="pop" id="ink-pop" aria-label="Tool" hidden></div>
+
+<div class="pop" id="note-pop" role="dialog" aria-label="Post-it" hidden>
+  <p id="note-on" hidden></p>
+  <textarea id="note-text" aria-label="What is on the post-it" autocapitalize="sentences"></textarea>
+  <div class="line">
+    <div id="note-colours" role="radiogroup" aria-label="Colour"></div>
+    <button type="button" class="ib toggle" id="note-see" data-i="eye" data-n="See the page through it" aria-pressed="false"></button>
+    <button type="button" class="ib" id="note-bin" data-i="trash" data-n="Take it off"></button>
+    <button type="button" class="ib" id="note-ok" data-i="check" data-n="Done"></button>
+  </div>
+</div>
 
 <aside id="panel" hidden>
   <div class="panel-head"><h2 id="panel-name"></h2><div id="panel-tools"></div><button type="button" class="ib" id="panel-close" data-i="close" data-n="Close"></button></div>

@@ -317,6 +317,9 @@ void main() {
   c += (mirror * (0.04 * f.x + f.y) + 0.04 * glint) * mix(feel.w, 0.45, stamp) * (1.0 - shine);
   if (shine > 0.0) c = mix(c, base * (0.58 * E + 0.8 * mirror + 1.2 * glint), shine);
   gl_FragColor = vec4(folioOut(c), opacity);
+#ifdef CUT
+  gl_FragColor.a *= a.a;
+#endif
 }`;
 
 /**
@@ -329,9 +332,10 @@ void main() {
  * @param ground  the uniforms of the ground (stage.js), for what lies on it: it takes the books' shade from there
  * @param part     worn and bleached with the book's years: 0 its front, 1 its back, 2 its spine, 3 a board's edge
  * @param block    the page block's edges, browned and soiled
+ * @param cut      its artwork's alpha is its shape: where that is clear, there is nothing
  * @param byThePage it lies on the open book: beside a lamp the eye adjusts to it as to the page
  */
-export function makeSkin({ binding = null, color = 0xffffff, map = null, stamped = false, repeat = [1, 1], face = [16, 24], rough = 0.8, gloss = 0.6, metal = 0, wear = false, tinted = false, opacity = 1, gates = OPEN, ground = null, byThePage = false, part = -1, block = false } = {}) {
+export function makeSkin({ binding = null, color = 0xffffff, map = null, stamped = false, repeat = [1, 1], face = [16, 24], rough = 0.8, gloss = 0.6, metal = 0, wear = false, tinted = false, opacity = 1, gates = OPEN, ground = null, byThePage = false, part = -1, block = false, cut = false } = {}) {
   const u = {
     ...roomUniforms,
     ...roomLight,
@@ -350,7 +354,7 @@ export function makeSkin({ binding = null, color = 0xffffff, map = null, stamped
     ...(part >= 0 && { years: { value: new THREE.Vector4(0, 0, 0, part) }, dye: { value: new THREE.Color(color) }, leather: { value: 0 }, tScuff: scuffs }),
     ...(block && { past: { value: new THREE.Vector4(0, 0, 0, 1) }, page: { value: new THREE.Vector3(15, 22, 0) } }),
   };
-  const m = new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: FRAG, defines: { ...(tinted && { TINTED: 1 }), ...(stamped && { STAMPED: 1 }), ...(ground && { GROUND: 1 }), ...(byThePage && { BY_THE_PAGE: 1 }), ...(part >= 0 && { YEARS: 1 }), ...(block && { BLOCK: 1 }) }, transparent: opacity < 1, depthWrite: opacity >= 1 });
+  const m = new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: FRAG, defines: { ...(tinted && { TINTED: 1 }), ...(stamped && { STAMPED: 1 }), ...(ground && { GROUND: 1 }), ...(byThePage && { BY_THE_PAGE: 1 }), ...(part >= 0 && { YEARS: 1 }), ...(block && { BLOCK: 1 }), ...(cut && { CUT: 1 }) }, transparent: cut || opacity < 1, depthWrite: !cut && opacity >= 1 });
   m.userData.wear = wear;
   Object.defineProperty(m, 'color', { get: () => u.tint.value }); // (as three's own materials have it)
   if (binding) setBindingKind(m, binding);

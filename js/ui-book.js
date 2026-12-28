@@ -6,6 +6,7 @@ import { MARKER_COLORS, TOOL_KIND, drawStroke, inkSettings } from './ink.js';
 import * as store from './store.js';
 import { firstInside, pageOf } from './leaves.js';
 import { $, esc, field, typing } from './ui-common.js';
+import { isNote, noteColor } from './postit.js';
 import { wordsUnder } from './words.js';
 import { reference } from './zotero.js';
 
@@ -23,6 +24,7 @@ export class BookUI {
       const r = this.app.reader;
       if (!b || !r.picked) return;
       if (b.dataset.mark) return r.markPicked(b.dataset.mark);
+      if (b.dataset.act === 'note') return r.notePicked();
       const text = r.pickedText();
       if (b.dataset.act === 'find') {
         r.dropPicked();
@@ -263,7 +265,7 @@ export class BookUI {
   }
 
   // ------------------------------------------------------------------ what you marked and wrote
-  /** In the order of the pages: bookmarks (with a name, if you give them one), highlighted words, a look at what you wrote. */
+  /** In the order of the pages: bookmarks (with a name, if you give them one), post-its, highlighted words, a look at what you wrote. */
   fillNotes(box) {
     const r = this.app.reader;
     const { meta, ink } = r;
@@ -275,21 +277,25 @@ export class BookUI {
     };
     const rows = [];
     for (const s of meta.bookmarks || []) rows.push({ page: pageOf(r.d.from, meta.pages, s), flag: s });
+    for (const page of ink.pagesWithMarks()) for (const n of ink.marks.get(page)) if (isNote(n)) rows.push({ page, note: n, y: n.on ? n.on[0][1] : n.v, text: [n.t && `“${n.t}”`, n.text].filter(Boolean).join('\n') });
     for (const page of ink.pagesWithMarks()) for (const g of notesOn(ink.marks.get(page), ink.aspect)) rows.push({ page, ...g });
     rows.sort((a, b) => a.page - b.page || (a.flag != null ? -1 : a.y ?? 0) - (b.flag != null ? -1 : b.y ?? 0));
     if (!rows.length) {
       box.innerHTML = `<div class="none" role="img" aria-label="No bookmarks or marks yet">${ICON.flag}${ICON.mark}</div>`;
       return;
     }
-    box.innerHTML = `<div class="line" style="justify-content:flex-end" hidden><button type="button" class="ib" data-act="copy-notes" aria-label="Copy the highlighted words" title="Copy the highlighted words">${ICON.copy}</button></div>
+    box.innerHTML = `<div class="line" style="justify-content:flex-end" hidden><button type="button" class="ib" data-act="copy-notes" aria-label="Copy the highlighted words and post-its" title="Copy the highlighted words and post-its">${ICON.copy}</button></div>
       <ul class="rows notes">${rows
         .map((x, i) =>
           x.flag != null
             ? `<li class="flag"><i></i><input data-flag="${x.flag}" value="${esc((meta.flagNames || {})[x.flag] || '')}" placeholder="${esc(chapter(x.page) || 'Bookmark')}" aria-label="The bookmark's name" autocomplete="off" enterkeyhint="done"><button type="button" class="n" data-page="${x.page}" aria-label="Go to page ${esc(r.pageName(x.page))}">${esc(r.pageName(x.page))}</button></li>`
+            : x.note
+              ? `<li><button type="button" data-page="${x.page}" style="--c:rgb(${noteColor(x.note.c).rgb.join(',')})"><span class="w stuck">${x.note.t ? `<q>${esc(x.note.t)}</q>` : ''}${esc(x.note.text)}</span><span class="n">${esc(r.pageName(x.page))}</span></button></li>`
             : `<li><button type="button" data-page="${x.page}" data-note="${i}"${x.color ? ` style="--c:rgb(${x.color.join(',')})"` : ''}>${x.color ? '<span class="w lit"></span>' : '<canvas></canvas>'}<span class="n">${esc(r.pageName(x.page))}</span></button></li>`,
         )
         .join('')}</ul>`;
     const tools = box.firstElementChild;
+    if (rows.some((x) => x.note && x.text)) tools.hidden = false;
     for (const b of box.querySelectorAll('[data-note]')) {
       const x = rows[+b.dataset.note];
       const el = b.firstElementChild;

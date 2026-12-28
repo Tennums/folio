@@ -73,6 +73,7 @@ export class Pages {
 
 
   onInkChanged(page) {
+    this.notesStale = true;
     this.refreshLeafTexturesFor(page);
     this.app.invalidate();
   }

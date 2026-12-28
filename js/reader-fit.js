@@ -1,6 +1,7 @@
 // The open book's place on screen: fitted to the whole screen as it projects (FULL), its pose while reading, where
 // the reading lights stand around it, and the shelf hidden behind it. Mixed into Reader (reader.js).
 import { FLAG } from './markers.js';
+import { TAB } from './postits.js';
 import { SHELF_Z } from './shelf.js';
 import * as THREE from 'three';
 import { lerp, smoothstep } from './anim.js';
@@ -35,7 +36,7 @@ export class ReaderFit {
     const W = app.width;
     const H = app.height;
     const base = app.cameraBase;
-    const key = `${W}x${H}|${base.x.toFixed(2)},${base.y.toFixed(2)},${base.z.toFixed(2)}|${this.flagsUp}`;
+    const key = `${W}x${H}|${base.x.toFixed(2)},${base.y.toFixed(2)},${base.z.toFixed(2)}|${this.flagsUp}|${this.notesOut}`;
     if (this.fitCache && this.fitCache.key === key && this.fitCache.d === d) return this.fitCache.fit;
     const tanH = Math.tan((app.camera.fov * DEG) / 2);
     const top = FULL.top;
@@ -113,12 +114,14 @@ export class ReaderFit {
     const box = this.bookLocalBox();
     // bookmark flags stand up from the head
     const head = this.flagsUp ? (FLAG.H - FLAG.STUCK + 0.15) * (d.Hc / 22.6) : 0;
+    // and post-its out of the fore-edges
+    const side = this.notesOut ? Math.max(0, TAB - d.ov) + 0.1 : 0;
     let left = Infinity;
     let right = -Infinity;
     let top = Infinity;
     let bottom = -Infinity;
     for (let i = 0; i < 8; i++) {
-      _T.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y + head : box.min.y, i & 4 ? box.max.z : box.min.z);
+      _T.set(i & 1 ? box.max.x + side : box.min.x - side, i & 2 ? box.max.y + head : box.min.y, i & 4 ? box.max.z : box.min.z);
       _T.multiplyScalar(s).applyQuaternion(q).add(pos).project(cam);
       const x = ((_T.x + 1) / 2) * app.width;
       const y = ((1 - _T.y) / 2) * app.height;

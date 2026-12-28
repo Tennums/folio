@@ -13,6 +13,7 @@ import { firstInside, leavesOf, moved, onRight, pageOf, pagesAt, spreadOf } from
 import { FLAG, flagsOf, makeFlagMesh, flagMatrix, flagScreenBox, pickBox } from './markers.js';
 import { applyPaper } from './paper.js';
 import { InkLayer } from './ink.js';
+import { PostIts } from './postits.js';
 import { openPdf, renderQueue, readOutline } from './pdfdoc.js';
 import * as pagestore from './pagestore.js';
 import { canvasTexture, standInPage } from './textures.js';
@@ -179,6 +180,7 @@ export class Reader {
     this.layStacks();
     book.lightPages();
     this.openText();
+    this.initNotes();
     this.initMarkers();
 
     this.scanSamples = [];
@@ -195,7 +197,11 @@ export class Reader {
 
     this.ink = new InkLayer(this.meta.id, d.Wp / d.Hp, (page) => this.onInkChanged(page), () => app.invalidate());
     this.ink.onLost = () => app.ui.toast('No room left: your last marks could not be saved', 6000);
-    this.ink.load().then(() => this.refreshAllLeafTextures());
+    this.ink.load().then(() => {
+      if (this.visit !== visit) return;
+      this.notesStale = true;
+      this.refreshAllLeafTextures();
+    });
     this.placeLightFrame();
     this.measureView();
     this.computeTexHeight();
@@ -310,6 +316,7 @@ export class Reader {
     pagestore.trim();
     this.ink.dispose();
     this.disposeMarkers();
+    this.disposeNotes();
     this.root.visible = false;
     app.shelf.hiddenEntry = null;
     app.shelf.openGap = 0;
@@ -427,6 +434,7 @@ export class Reader {
     if (this.phase === 'opening' && open >= 1) this.opened();
     this.syncLeaves();
     if (this.updateMarkers(dt, this.leftCount())) busy = true;
+    if (this.updateNotes(dt, this.leftCount())) busy = true;
     this.updateLight();
     // ink drawn since the last frame: just the changed pixels, onto the GPU in place
     if (this.ink) this.ink.flush(this.uploadRect);
@@ -587,6 +595,7 @@ export class Reader {
   /** Marks came in from outside (a backup): show them. */
   async reloadMarks() {
     await this.ink.load();
+    this.notesStale = true;
     this.refreshAllLeafTextures();
     this.app.invalidate();
   }
@@ -610,12 +619,7 @@ export class Reader {
       m.userData.flag = f;
     }
     this.flags = flags;
-    // (flags need room over the page)
-    this.refit = this.flagsUp !== flags.length > 0;
-    if (this.phase !== 'reading') {
-      this.refit = false;
-      this.flagsUp = flags.length > 0;
-    } else if (this.refit && !this.zoomed) this.resize();
+    this.wantRoom(); // (flags need some over the page)
     this.app.invalidate();
   }
 
@@ -708,6 +712,10 @@ export class Reader {
 
   /** A flag's place on screen (for its label). */
   flagBox(key) {
+    if (key[0] === 'n') {
+      const x = this.stuck && this.stuck.get(key.slice(1));
+      return x && x.hid > 0.5 && x.mesh.visible ? this.tabBox(x) : null;
+    }
     const m = this.flagMeshes && this.flagMeshes.get(key);
     if (!m || !m.visible || !m.parent) return null;
     m.updateWorldMatrix(true, false);
@@ -873,6 +881,7 @@ export class Reader {
   /** The app is being closed or put away: the last strokes and your place go in now. */
   saveNow() {
     if (!this.active) return;
+    this.app.ui.keepNote();
     if (this.ink) this.ink.saveNow();
     if (!this._saveT) return;
     clearTimeout(this._saveT);
@@ -902,6 +911,7 @@ export class Reader {
   setTool(tool) {
     this.tool = this.tool === tool ? null : tool;
     if (!this.tool) this.app.ui.toggleInkPop(false);
+    this.sticking = false;
     this.hover.target = 0;
     this.dropPicked();
     this.readyWords();
@@ -1008,6 +1018,7 @@ export class Reader {
       first: firstInside(this.d.from),
       pages: this.d.pages,
       tool: this.tool,
+      sticking: this.sticking,
       bookmarked: (this.meta.bookmarks || []).includes(this.s),
       canPrev: this.s > 0 || this.across(-1),
       canNext: this.s < this.d.leaves || this.across(1),
@@ -1099,11 +1110,15 @@ export class Reader {
       case 'e':
         this.setTool('eraser');
         return true;
+      case 'n':
+        this.takeNote();
+        return true;
       case 'b':
         this.toggleBookmark();
         return true;
       case 'Escape':
-        if (this.tool) this.setTool(this.tool);
+        if (this.sticking) this.takeNote(false);
+        else if (this.tool) this.setTool(this.tool);
         else if (this.picked) this.dropPicked();
         else if (this.search) this.endSearch();
         else if (this.zoomed) this.home();
@@ -1116,8 +1131,8 @@ export class Reader {
 
 // The reader's parts, each in its own module, joined into one class: the fit (reader-fit.js), one page or both
 // (reader-view.js), the pages' images (pages.js) and small pictures (thumbs.js), turning leaves (turning.js), gestures
-// (gestures.js) and the words (words.js).
-for (const part of [ReaderFit, View, Pages, Turning, Gestures, Words, Thumbs]) {
+// (gestures.js), the words (words.js) and post-its (postits.js).
+for (const part of [ReaderFit, View, Pages, Turning, Gestures, Words, Thumbs, PostIts]) {
   const props = Object.getOwnPropertyDescriptors(part.prototype);
   delete props.constructor;
   Object.defineProperties(Reader.prototype, props);

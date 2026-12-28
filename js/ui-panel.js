@@ -606,7 +606,7 @@ const HOW = `<section><div class="how">
   ${draw(`${tip(28, 34)}${tip(46, 20)}<path d="M23 38l-5 4M51 16l5-4"/>`)}<span>Pinch, or tap the text twice</span>
   ${draw(`<path d="M16 24h12M54 24h12"/><path d="M30 16h22v16H30z" fill="currentColor" fill-opacity=".3" stroke="none"/><path d="M34 24h14"/>${tip(43, 31)}`)}<span>Hold a word to copy, mark or look it up; draw on for more</span>
   ${draw(`<path d="M37 14C42 5 50 2 58 4c-7 7-12 17-21 42"/>${tip(54, 12)}`)}<span>Touch a page in the air and it stops</span>
-  ${draw('<path d="M50 12V3h6v8" fill="var(--flag)" stroke="none"/><path d="M50 12V3h6v8" stroke="var(--flag)"/>')}<span>Tap a flag, then once more to go there</span>
+  ${draw('<path d="M50 12V3h6v8" fill="var(--flag)" stroke="none"/><path d="M50 12V3h6v8" stroke="var(--flag)"/>')}<span>Tap a flag or a post-it that sticks out, then once more to go there</span>
   ${draw('<path d="M17 34c4-6 7-6 9-2s5 1 7-1"/><path d="M33 31l3-6L52 9l4 4-16 16z"/>')}<span>Hold a tool for its colours and more</span>
   ${draw(`<path d="M30 16h9v26h-9z" fill="var(--panel)"/>${tip(34.5, 29)}<path d="M21 29h-7M17 25l-4 4 4 4M48 29h8M53 25l4 4-4 4"/>`)}<span>Hold a book to move it along the shelf</span>
   ${draw(`<path d="M18 6h36v34H18zM36 6v34M18 23h36M22 22v-9M26 22V11M42 22V12M46 22v-8M22 39V29M42 39V28M46 39v-9"/>${tip(28, 31)}`)}<span>In the whole library: drag along the cases, tap a book to walk up to it</span>
@@ -616,6 +616,7 @@ const HOW = `<section><div class="how">
   ['Enter', 'Open'],
   ['Esc', 'Close; from the shelf, the whole library'],
   ['H P G E', 'Highlighter, pen, pencil, eraser'],
+  ['N', 'Post-it, on the words you hold or where you tap'],
   ['⌘ F', 'Search'],
   ['⌘ Z', 'Undo; with ⇧, redo'],
   ['B', 'Bookmark'],

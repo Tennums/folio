@@ -1,6 +1,6 @@
 // The interface over the room: the bar, the tray under an open book, what opens from them, and messages. Its parts: light and room (ui-room.js), arranging and adding (ui-shelf.js), the tools (ui-ink.js), the
 // panel with every book, one book, a shelf or the settings (ui-panel.js), an open book's search, contents and notes
-// (ui-book.js). Its pictures: ui-pictures.js.
+// (ui-book.js), writing on a post-it (ui-note.js). Its pictures: ui-pictures.js.
 
 import { ICON, setIcon, nameIt } from './icons.js';
 import { clamp } from './anim.js';
@@ -11,9 +11,10 @@ import { ShelfUI } from './ui-shelf.js';
 import { InkUI } from './ui-ink.js';
 import { PanelUI } from './ui-panel.js';
 import { BookUI } from './ui-book.js';
+import { NoteUI } from './ui-note.js';
 
 // what opens from a button, and that button
-const POPS = { 'add-menu': 'add-btn', 'arrange-pop': 'sort-btn', 'light-pop': 'light-btn', goto: 'rb-pages', 'ink-pop': null };
+const POPS = { 'add-menu': 'add-btn', 'arrange-pop': 'sort-btn', 'light-pop': 'light-btn', goto: 'rb-pages', 'ink-pop': null, 'note-pop': null };
 
 export class UI {
   constructor(app) {
@@ -30,6 +31,7 @@ export class UI {
     this.initInk();
     this.initPanel();
     this.initBook();
+    this.initNote();
   }
 
   bind() {
@@ -40,6 +42,7 @@ export class UI {
     on('rb-next', () => r().next());
     on('rb-bookmark', () => r().toggleBookmark());
     on('rb-back', () => r().returnToFinger());
+    on('rb-note', () => r().takeNote());
     on('rb-undo', () => r().undo());
     on('rb-redo', () => r().undo(true));
     on('rb-mag', () => this.app.toggleMagnifier());
@@ -120,6 +123,7 @@ export class UI {
     const el = $(id);
     if (el.hidden) return;
     el.hidden = true;
+    if (id === 'note-pop') this.noteDone();
     const by = this.popped && this.popped.id === id ? this.popped.by : POPS[id];
     if ($(by)) $(by).setAttribute('aria-expanded', 'false');
     if (this.popped && this.popped.id === id) this.popped = null;
@@ -128,6 +132,7 @@ export class UI {
   /** Stand it by its button: under one in the bar, over one in the tray. (Once its content is there.) */
   placePop() {
     if (!this.popped) return;
+    if (this.popped.id === 'note-pop') return void this.placeNote();
     const el = $(this.popped.id);
     const b = $(this.popped.by).getBoundingClientRect();
     const W = window.innerWidth;
@@ -248,6 +253,7 @@ export class UI {
     $('rb-right').textContent = left && right ? name(right) : '';
     $('rb-pages').querySelector('i').hidden = !(left && right);
     $('rb-bookmark').setAttribute('aria-pressed', String(s.bookmarked));
+    $('rb-note').setAttribute('aria-pressed', String(s.sticking));
     $('rb-prev').disabled = !s.canPrev;
     $('rb-next').disabled = !s.canNext;
     $('rb-undo').disabled = !s.undo;
@@ -366,7 +372,7 @@ export class UI {
   }
 }
 
-for (const part of [ShelfUI, RoomUI, InkUI, PanelUI, BookUI]) {
+for (const part of [ShelfUI, RoomUI, InkUI, PanelUI, BookUI, NoteUI]) {
   const props = Object.getOwnPropertyDescriptors(part.prototype);
   delete props.constructor;
   Object.defineProperties(UI.prototype, props);

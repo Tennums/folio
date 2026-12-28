@@ -2,7 +2,7 @@
 // joined. The items of a book:
 //   place     { page (the left-hand one that is open; one: exactly this page), at (when you came there) }
 //   flags     { page (as above): its name, or '' }
-//   p<n>      the strokes on page n (ink.js)
+//   p<n>      the strokes (ink.js) and post-its (postit.js) on page n
 // Pages count as if the first lay on the front of the first leaf: on which leaf it really lies depends on the device
 // (leaves.js: meta.from).
 //
@@ -11,6 +11,7 @@
 // counts as taken away: all of both stays.
 
 import { fromOf, leavesOf, relay } from './leaves.js';
+import { isNote } from './postit.js';
 
 /** Under what name a book is known everywhere: its file. An e-book also by how it was set in type (meta.set). */
 export const bookOf = (meta) => meta.fingerprint || `id:${meta.id}`;
@@ -52,7 +53,14 @@ export function joinMarks(theirs, seen, mine) {
     out.push(own.get(p) || s);
   }
   for (const [p, s] of own) if (!have.has(p) && !was.has(p)) out.push(s);
-  return out;
+  return lastNotes(out);
+}
+/** A post-it changed on two devices is still one: as it was changed last. */
+function lastNotes(marks) {
+  const best = new Map();
+  const later = (a, b) => (a.at || 0) - (b.at || 0) || (printOf(a) < printOf(b) ? -1 : 1);
+  for (const s of marks) if (isNote(s) && (!best.has(s.id) || later(s, best.get(s.id)) > 0)) best.set(s.id, s);
+  return best.size ? marks.filter((s) => !isNote(s) || best.get(s.id) === s) : marks;
 }
 export function sameMarks(a, b) {
   const [x, y] = [a, b].map((l) => new Set(l.map(printOf)));

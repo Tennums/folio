@@ -6,6 +6,7 @@ import { chooseLook } from './textures.js';
 import { bookDims } from './book3d.js';
 import { strokePolygons, strokeLook } from './ink.js';
 import { fromFor } from './leaves.js';
+import { isNote, noteColor } from './postit.js';
 import * as store from './store.js';
 import { analyseCover, COVER_V, coverCut, judgeCover } from './cover.js';
 
@@ -226,7 +227,7 @@ function boxToPdf(u, v, page, boxAspect) {
 }
 
 export async function exportAnnotated(meta) {
-  const { PDFDocument, rgb, BlendMode } = await import('../vendor/pdf-lib/pdf-lib.esm.min.js');
+  const { PDFDocument, PDFHexString, rgb, BlendMode } = await import('../vendor/pdf-lib/pdf-lib.esm.min.js');
   const blob = await store.getFile(meta.id);
   if (!blob) throw new Error('The PDF file is missing.');
   const bytes = await blob.arrayBuffer();
@@ -244,7 +245,21 @@ export async function exportAnnotated(meta) {
     const ey = boxToPdf(0, 1, page, boxAspect);
     const W = o.boxW; // the stroke outlines are built in points, so their curves keep their detail
     const H = W / boxAspect;
+    const at = (u, v) => [o.X + (ex.X - o.X) * u + (ey.X - o.X) * v, o.Y + (ex.Y - o.Y) * u + (ey.Y - o.Y) * v];
     for (const s of strokes) {
+      if (isNote(s)) {
+        // a post-it goes along as what a PDF has for that: a note to open, in any reader
+        const c = noteColor(s.c).rgb.map((x) => x / 255);
+        for (const [x0, y0, x1, y1] of s.on || []) {
+          const path = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([u, v], i) => at(u, v).map((x, k) => (k ? -x : x).toFixed(2)).join(' ').replace(/^/, i ? 'L' : 'M')).join('');
+          page.drawSvgPath(`${path}Z`, { x: 0, y: 0, color: rgb(...c), opacity: 0.5, blendMode: BlendMode.Multiply });
+        }
+        const [X, Y] = at(Math.min(0.97, Math.max(0.03, s.u)), s.v);
+        const said = [s.t && `“${s.t}”`, s.text].filter(Boolean).join('\n\n');
+        page.node.addAnnot(pdf.context.register(pdf.context.obj({ Type: 'Annot', Subtype: 'Text', Name: 'Note', Rect: [X - 10, Y - 10, X + 10, Y + 10], Contents: PDFHexString.fromText(said), C: c, F: 4, Open: false })));
+        count++;
+        continue;
+      }
       if (!s.pts || s.pts.length < 2) continue;
       const look = strokeLook(s);
       let path = '';

@@ -7,11 +7,14 @@
 // A pencil stroke also has gf: [how much of the paper's tooth the graphite covers, per point, 0…1] and g (its
 // lead grade). Strokes saved before pressure existed have only { tool, w, pts } and draw as they always did.
 //
+// Post-its (postit.js) are kept among them, but are paper, not ink: of those only the words they are about show here.
+//
 // Every stroke is drawn as the union of simple polygons with one winding (capsules for a round tip, swept
 // nib rectangles for a chisel) filled once with the nonzero rule — so a stroke never darkens where it
 // overlaps itself, and the very same outlines go into the exported PDF.
 
 import * as THREE from 'three';
+import { changed, isNote, paintOn } from './postit.js';
 import * as store from './store.js';
 
 // ------------------------------------------------------------------ inks & settings
@@ -239,7 +242,7 @@ export class InkLayer {
   texture(page) {
     const strokes = this.marks.get(page);
     const live = this.live && this.live.page === page;
-    if ((!strokes || !strokes.length) && !live && !this.finds.has(page) && !(this.over && this.over.page === page)) {
+    if (!(strokes && strokes.some((s) => !isNote(s) || s.on)) && !live && !this.finds.has(page) && !(this.over && this.over.page === page)) {
       const l = this.layers.get(page);
       if (l) {
         l.tex.dispose();
@@ -501,6 +504,39 @@ export class InkLayer {
     this.save(page);
   }
 
+  // -------------------------------------------------------------- post-its
+  noteOn(page, id) {
+    return (this.marks.get(page) || []).find((s) => s.id === id && isNote(s)) || null;
+  }
+
+  /** Change one; `step`: that is a thing to undo. The changed one, or null if it isn't there (any more). */
+  changeNote(page, id, patch, step = true) {
+    const was = this.noteOn(page, id);
+    if (!was) return null;
+    const now = changed(was, patch);
+    this.marks.set(page, this.marks.get(page).map((s) => (s === was ? now : s)));
+    if (step) this.did({ type: 'change', page, was, now });
+    this.invalidate(page);
+    this.save(page);
+    return now;
+  }
+
+  removeNote(page, id) {
+    const note = this.noteOn(page, id);
+    if (!note) return;
+    this.marks.set(page, this.marks.get(page).filter((s) => s !== note));
+    this.did({ type: 'remove', page, strokes: [note] });
+    this.invalidate(page);
+    this.save(page);
+  }
+
+  /** A new one with nothing on it: as if it had never been. */
+  dropNew(page, id) {
+    this.removeNote(page, id);
+    const its = (op) => op.strokes && op.strokes.length === 1 && op.strokes[0].id === id;
+    this.undoStack = this.undoStack.filter((op) => !its(op));
+  }
+
   // -------------------------------------------------------------- drawing
   /** Is someone writing on this page (or was, until a moment ago)? */
   writing(page) {
@@ -668,8 +704,18 @@ export class InkLayer {
     if (!op) return null;
     to.push(op);
     const list = this.marks.get(op.page) || [];
-    const own = new Set(op.strokes);
-    this.marks.set(op.page, op.type === take ? list.filter((s) => !own.has(s)) : list.concat(op.strokes));
+    if (op.type === 'change') {
+      // (as a change of its own, or another device would take the earlier one for the older)
+      const { id, at, ...as } = take === 'add' ? op.was : op.now;
+      this.marks.set(op.page, list.map((s) => (s.id === id && isNote(s) ? changed({ ...as, id, at: s.at, tool: 'note' }, {}) : s)));
+    } else if (op.type === take) {
+      // (a post-it may have been changed since: it goes, and comes back, as it is now)
+      const own = new Set(op.strokes);
+      const ids = new Set(op.strokes.filter(isNote).map((s) => s.id));
+      const gone = list.filter((s) => own.has(s) || (isNote(s) && ids.has(s.id)));
+      if (ids.size) op.strokes = gone;
+      this.marks.set(op.page, list.filter((s) => !gone.includes(s)));
+    } else this.marks.set(op.page, list.concat(op.strokes));
     this.invalidate(op.page);
     this.save(op.page);
     return op.page;
@@ -958,6 +1004,7 @@ export function strokePolygons(s, W, H) {
 
 /** Draw a stroke into a 2D context. `clip` ({ x, y, w, h }): only this part is wanted (a pencil draws less). */
 export function drawStroke(ctx, s, W, H, clip = null) {
+  if (isNote(s)) return paintOn(ctx, s, W, H);
   const look = strokeLook(s);
   if (!s.pts || s.pts.length < 2) return;
   if (look.kind === 'pencil') return drawGraphite(ctx, s, look, W, H, clip);

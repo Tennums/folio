@@ -109,6 +109,7 @@ export class Gestures {
     if (this.pointers.size === 2) {
       // pinch: abandon whatever the first finger started
       if (this.gesture && this.gesture.mode === 'pick') this.offerPicked();
+      if (this.gesture && this.gesture.mode === 'note') this.noteUp(this.gesture, true);
       if (this.drawing && this.drawing.mode === 'follow') this.followEnd(false);
       if (this.gesture && this.gesture.mode === 'catch') this.brakeAll(false);
       if (this.drawing) {
@@ -131,6 +132,8 @@ export class Gestures {
       return;
     }
     if (this.pointers.size > 2) return;
+
+    if (!hand && this.noteDown(e)) return;
 
     // something is picked up: by one of its ends it's drawn further out or in; a touch anywhere else lets go of it
     let quiet = false;
@@ -272,6 +275,13 @@ export class Gestures {
       return;
     }
     if (!g) return;
+    if (g.mode === 'note') return void this.noteMove(g, p);
+    if (g.mode === 'tab') {
+      // (dragged, it is the page's edge that you have hold of)
+      if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < STILL.touch) return;
+      const dir = this.zoomed ? 0 : this.hitEdge(p.x0, p.y0, 1);
+      g.mode = dir && this.startDrag(dir, p.x0, p.y0) ? 'turn' : 'none';
+    }
     if (g.mode === 'pick') {
       this.dragPicked(g, e.clientX, e.clientY);
       return;
@@ -351,6 +361,12 @@ export class Gestures {
     if (g && g.mode === 'pick') {
       this.gesture = null;
       this.offerPicked();
+      return;
+    }
+    if (g && (g.mode === 'note' || g.mode === 'tab')) {
+      this.gesture = null;
+      if (g.mode === 'note') this.noteUp(g, e.type === 'pointercancel');
+      else if (e.type !== 'pointercancel') this.app.flagTap({ entry: this.entry, flag: g.tab }, 'reader');
       return;
     }
     if (g && g.mode === 'slide') {
@@ -470,7 +486,12 @@ export class Gestures {
   /** The mouse over the open book: only the page edge under it answers, the book itself lies still. */
   mouseHover(x, y) {
     const h = this.hover;
-    if (this.pickFlag(x, y)) {
+    if (this.sticking) {
+      h.target = 0;
+      this.app.canvas.style.cursor = this.hitPage(x, y) ? 'copy' : 'default';
+      return;
+    }
+    if (this.pickFlag(x, y) || this.hitNote(x, y) || (!this.tool && this.pickTab(x, y))) {
       h.target = 0;
       this.app.canvas.style.cursor = 'pointer';
       return;
