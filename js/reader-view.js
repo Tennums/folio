@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { clamp, lerp } from './anim.js';
 import { FLAG } from './markers.js';
+import { TAB } from './postits.js';
 import { DEG } from './reader-common.js';
 
 const ROOM = { side: 8, top: 10, bottom: 8 }; // px round a page alone
@@ -56,14 +57,16 @@ export class View {
     const H = app.height - ROOM.top - ROOM.bottom;
     let z = 1;
     let up = 0;
+    const out = this.notesOut ? TAB : 0; // (cm, on the page's outer side)
     if (app.height > 1.05 * app.width)
       for (let i = 0; i < 6; i++) {
         const p = this.pageAt(1, z);
         up = this.flagsUp ? (FLAG.H - FLAG.STUCK + 0.15) * (d.Hc / 22.6) * p.cm : 0;
-        z *= Math.min(W / p.w, (H - up) / p.h);
+        z *= Math.min(W / (p.w + out * p.cm), (H - up) / p.h);
       }
     this.alone = z > WORTH ? Math.min(z, 4) : 0;
     this.flagRoom = up;
+    this.noteRoom = this.alone ? out * this.pageAt(1, this.alone).cm : 0;
     if (!this.alone) this.both = false;
     this.side = this.sideOf(this.s, this.side);
     this.setRest();
@@ -82,7 +85,7 @@ export class View {
     else {
       const z = this.alone;
       const p = this.pageAt(this.side, z);
-      this.rest = { z, x: p.x, y: p.y + ((this.flagRoom + ROOM.top - ROOM.bottom) / 2) * this.worldPerPx(z) };
+      this.rest = { z, x: p.x + (this.side ? 1 : -1) * (this.noteRoom / 2) * this.worldPerPx(z), y: p.y + ((this.flagRoom + ROOM.top - ROOM.bottom) / 2) * this.worldPerPx(z) };
     }
     return this.rest;
   }
@@ -245,11 +248,23 @@ export class View {
     return bp && Math.abs(bp.y) < this.d.Hp / 2 + 1 ? this.besideText(bp) : 0;
   }
 
+  /** There is a first flag or post-it, or the last one has gone: the book is fitted anew, unless you're close. */
+  wantRoom() {
+    this.refit = this.flagsUp !== this.flags.length > 0 || this.notesOut !== this.stuck.size > 0;
+    if (!this.refit) return;
+    if (this.phase !== 'reading') {
+      this.refit = false;
+      this.flagsUp = this.flags.length > 0;
+      this.notesOut = this.stuck.size > 0;
+    } else if (!this.zoomed) this.resize();
+  }
+
   /** The first flag wants room over the page (the last one gives it back): not while you're close, the text would move. */
   makeRoom() {
     if (!this.refit) return false;
     this.refit = false;
     this.flagsUp = this.flags.length > 0;
+    this.notesOut = this.stuck.size > 0;
     this.measureView();
     this.computeTexHeight();
     return true;

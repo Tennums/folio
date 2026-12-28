@@ -50,6 +50,8 @@ export const ICON = {
   keep: svg('<path d="M12 3.6v11M8.2 11 12 14.8 15.8 11M4.6 14.8v4.6h14.8v-4.6"/>'),
   bring: svg('<path d="M12 15V4M8.2 7.6 12 3.8l3.8 3.8M4.6 14.8v4.6h14.8v-4.6"/>'),
   moon: svg('<path d="M19.4 14.2A8 8 0 0 1 9.8 4.6a8 8 0 1 0 9.6 9.6z"/>'),
+  postit: svg('<path d="M4.6 4.6h14.8v9.4l-5.4 5.4H4.6zM19.2 14h-5.2v5.2M8.2 8.8h7.6M8.2 12.2h4"/>'),
+  eye: svg('<path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.7"/>'),
   lines: svg('<path d="M4 6.2h16M4 18h16"/><path d="M4.6 12.1h11.6" stroke-width="5" opacity=".45"/><path d="M4 12.1h16"/>'),
   // the ends of a slider
   dim: svg(`<circle cx="12" cy="12" r="3"/>${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => dot(+(12 + 6.4 * Math.cos((i * Math.PI) / 4)).toFixed(2), +(12 + 6.4 * Math.sin((i * Math.PI) / 4)).toFixed(2), 0.85)).join('')}`),

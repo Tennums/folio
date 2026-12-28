@@ -265,6 +265,7 @@ body[data-mode='hall'] .cap,
 #details-btn[aria-pressed='true'],
 #now-btn[aria-pressed='true'],
 #rb-mag[aria-pressed='true'],
+#rb-note[aria-pressed='true'],
 .toggle[aria-pressed='true'] {
   background: var(--fill2);
 }
@@ -833,6 +834,63 @@ input[type='range']::-moz-range-thumb {
   box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
 }
 
+/* ------------------------------------------------------------------ writing on a post-it */
+#note-pop {
+  width: 300px;
+  padding: 14px 10px 6px 16px;
+  border-radius: 3px;
+  background: var(--c);
+  color: #2c2620;
+  --fg: #2c2620;
+  --fill: rgb(44 38 32 / 0.07);
+  --fill2: rgb(44 38 32 / 0.14);
+  --from: 5px;
+}
+#note-on {
+  margin: 0 6px 8px 0;
+  font: 400 14px/1.35 var(--serif);
+  opacity: 0.68;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+#note-on[hidden] {
+  display: none;
+}
+#note-text {
+  display: block;
+  width: 100%;
+  height: 150px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
+  color: inherit;
+  font: italic 400 19px/1.32 var(--serif);
+  -webkit-user-select: text;
+  user-select: text;
+}
+#note-pop .line {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+#note-colours {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+}
+#note-pop .dot {
+  width: 23px;
+  height: 23px;
+}
+#note-pop .ib {
+  min-width: 40px;
+  height: 44px;
+}
+
 /* ------------------------------------------------------------------ the tool in hand */
 #ink-pop {
   width: 332px;
@@ -1300,6 +1358,24 @@ input[type='range']::-moz-range-thumb {
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
+/* a post-it: as the paper it is */
+.notes .stuck {
+  background: var(--c);
+  color: #2c2620;
+  font-style: italic;
+  white-space: pre-wrap;
+  padding: 8px 11px 10px;
+  min-height: 34px;
+  border-radius: 1px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.notes q {
+  display: block;
+  font-size: 14px;
+  font-style: normal;
+  opacity: 0.68;
+  margin-bottom: 3px;
+}
 .notes canvas {
   border-radius: 6px;
   max-width: calc(100% - 50px);
@@ -1750,18 +1826,18 @@ body[data-mode='reading'] #empty {
     margin: 0;
   }
   .tray-tools button {
-    width: 42px;
+    width: 37px;
   }
   .tray-tools canvas {
-    left: -3px;
+    left: -5px;
   }
   /* (with a way back or a redo beside them, everything moves up a little) */
-  #tray:has(#rb-back:not([hidden]), #rb-redo:not([hidden])) :is(.tray-tools button, #rb-undo, #rb-redo) {
-    width: 35px;
-    min-width: 35px;
+  #tray:has(#rb-back:not([hidden]), #rb-redo:not([hidden])) :is(.tray-tools button, #rb-note, #rb-undo, #rb-redo) {
+    width: 30px;
+    min-width: 30px;
   }
   #tray:has(#rb-back:not([hidden]), #rb-redo:not([hidden])) .tray-tools canvas {
-    left: -6px;
+    left: -9px;
   }
   #tray:has(#rb-back:not([hidden]), #rb-redo:not([hidden])) #rb-pages {
     min-width: 48px;

@@ -454,7 +454,8 @@ class App {
     const pk = this.peek;
     if (!pk) return;
     this.clearPeek();
-    if (pk.where === 'reader') this.reader.jumpTo(pk.flag.spread);
+    if (pk.flag.note) this.reader.goToPage(pk.flag.page);
+    else if (pk.where === 'reader') this.reader.jumpTo(pk.flag.spread);
     else if (!this.reader.isOpen) {
       this.ui.closePanel();
       this.reader.open(pk.entry, { at: pk.flag.page });
@@ -1920,6 +1921,8 @@ class App {
     window.addEventListener('pointermove', (e) => this.onPointerMove(e));
     window.addEventListener('pointerup', (e) => this.onPointerUp(e));
     window.addEventListener('pointercancel', (e) => this.onPointerUp(e));
+    // (a tap that opened a post-it to write on: the click a browser makes of it would take the keyboard away again)
+    c.addEventListener('touchend', (e) => this.ui.note && e.cancelable && e.preventDefault(), { passive: false });
     c.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     window.addEventListener('keydown', (e) => this.onKey(e));
     // is Ctrl (⌘) really held? a pinch on a touchpad only says so (see wheelZoom)

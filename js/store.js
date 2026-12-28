@@ -9,7 +9,7 @@
 //            zotero?, people? (zotero.js), nas?, away? (nas.js) }
 //   files  { id, blob }                 — the original PDF (of a book on the NAS: once you have opened it)
 //   covers { id, blob }                 — JPEG of page 1, rendered once at import
-//   marks  { key:"<id>|<page>", bookId, page, strokes[] }
+//   marks  { key:"<id>|<page>", bookId, page, strokes[] } — ink.js; the post-its are among them (postit.js)
 
 import { drop } from './pagestore.js';
 import { drop as dropText } from './textstore.js';
