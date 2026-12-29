@@ -21,7 +21,9 @@ final class SelfTest {
                 failed += 1
                 say("FAIL stopped: \(error)")
                 say("     at \(browser.web.url?.absoluteString ?? "-"), loading \(browser.web.isLoading) \(browser.web.estimatedProgress), sheet \(browser.window.attachedSheet != nil), \(String(describing: browser.state))")
+                look("WebContent")
                 await picture("stopped")
+                exit(1)
             }
             if failed > 0 { exit(1) }
             NSApp.terminate(nil) // (the way out is tried as well)
@@ -49,6 +51,15 @@ final class SelfTest {
                 _exit(1)
             }
         }
+    }
+
+    /// What the process that runs the page is doing.
+    private func look(_ process: String) {
+        let sample = Process()
+        sample.executableURL = URL(fileURLWithPath: "/bin/sh")
+        sample.arguments = ["-c", "sudo -n sample com.apple.WebKit.\(process) 1 -mayDie 2>/dev/null | grep -A130 'Call graph' | cut -c1-230 | tail -110"]
+        try? sample.run()
+        sample.waitUntilExit()
     }
 
     private struct TooLong: Error { let what: String }
