@@ -33,9 +33,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         init(_ name: String, _ modes: Set<String>) { self.name = name; self.modes = modes }
     }
 
-    private static let anywhere: Set<String> = ["shelf", "hall", "reading"]
-    private static let books: Set<String> = ["shelf", "hall"]
-    private static let reading: Set<String> = ["reading"]
+    private nonisolated static let anywhere: Set<String> = ["shelf", "hall", "reading"]
+    private nonisolated static let books: Set<String> = ["shelf", "hall"]
+    private nonisolated static let reading: Set<String> = ["reading"]
 
     private func item(_ title: String, _ name: String, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command, in modes: Set<String> = App.anywhere) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: #selector(command(_:)), keyEquivalent: key)
