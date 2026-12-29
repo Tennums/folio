@@ -11,13 +11,10 @@ permissions:
 concurrency:
   group: mac-${{ github.ref }}
   cancel-in-progress: true
-# (Intel: for those GitHub has machines enough; the app is built for both kinds)
+# (Intel: of those GitHub has enough. They have no graphics chip, so the 3D itself is not seen here; the app is built for both kinds)
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix: { mac: [macos-26, macos-26-intel] }
-    runs-on: ${{ matrix.mac }}
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -26,12 +23,9 @@ jobs:
       # (on these machines the service for icons hangs, and with it every panel to choose a file: begin it afresh)
       - run: sudo killall -9 iconservicesd iconservicesagent || true
       - run: ./mac/Tests/run.sh
-      - name: Pictures in the log
-        if: always()
-        run: cd mac/build/pictures && for f in *.png; do sips -Z 1100 -s format jpeg -s formatOptions 55 "$f" --out "$f.jpg" >/dev/null; echo "PIC $f $(base64 -i "$f.jpg" | tr -d '\n')"; done
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "pictures-${{ matrix.mac }}", path: mac/build/pictures, if-no-files-found: ignore }
+        with: { name: pictures, path: mac/build/pictures, if-no-files-found: ignore }
   build:
     runs-on: macos-26-intel
     timeout-minutes: 15
