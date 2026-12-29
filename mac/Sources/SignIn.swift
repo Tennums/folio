@@ -33,6 +33,7 @@ final class SignIn {
     private func ask(_ server: Server, again: Bool) {
         guard let window else { return done(nil) }
         let alert = NSAlert()
+        alert.icon = appIcon
         alert.messageText = again ? T("That name or password isn’t right", "Die naam of dat wachtwoord klopt niet") : T("Sign in to your Folio", "Meld je aan bij je Folio")
         alert.informativeText = server.host
         let name = NSTextField(string: known?.credential.user ?? "")

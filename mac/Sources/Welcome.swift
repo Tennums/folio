@@ -15,7 +15,7 @@ final class Welcome: NSView, NSTextFieldDelegate {
 
     init() {
         super.init(frame: .zero)
-        let icon = NSImageView(image: NSApp.applicationIconImage)
+        let icon = NSImageView(image: appIcon)
         icon.setAccessibilityElement(false)
         title.font = .systemFont(ofSize: 22, weight: .semibold)
         text.textColor = .secondaryLabelColor
