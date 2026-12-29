@@ -170,15 +170,14 @@ final class SelfTest {
         key("k", 40, [])
         try await wait("a letter goes into the field, not to Folio") { await js("return document.activeElement.value") as? String == "k" }
         _ = await js("folio.ui.escape(); document.activeElement.blur()")
-        _ = await js("folio.ui.copy('van Folio')")
-        browser.web.evaluateJavaScript("folio.ui.copy('van Folio')")
+        browser.web.evaluateJavaScript("folio.ui.copy('van Folio')", completionHandler: nil)
         try await wait("copies") { NSPasteboard.general.string(forType: .string) == "van Folio" }
         choose("postit")
         try await wait("menu: post-it") { browser.state?.on.contains("postit") == true }
         choose("postit")
 
         // a file that Folio makes
-        browser.web.evaluateJavaScript("folio.exportBook(folio.reader.meta)")
+        browser.web.evaluateJavaScript("folio.exportBook(folio.reader.meta)", completionHandler: nil)
         try await wait("asks where to keep an export") { browser.window.attachedSheet is NSSavePanel }
         (browser.window.attachedSheet as? NSSavePanel)?.cancel(nil)
         try await wait("the panel closes") { browser.window.attachedSheet == nil }
@@ -188,7 +187,7 @@ final class SelfTest {
         try await Task.sleep(for: .seconds(1))
         let had = await js("return folio.metas.length") as? Int ?? 0
         app.application(NSApp, open: Array(files.dropFirst()))
-        try await wait("two books from Finder at once", 120) { (await js("return folio.importing || 0") as? Int) == 0 && (await js("return folio.metas.length") as? Int ?? 0) >= had + 1 }
+        try await wait("two books from Finder at once", 120) { (await js("return folio.importing ? 0 : folio.metas.length") as? Int ?? 0) >= had + 1 }
         choose("light")
         await picture("7-licht")
         choose("light")
