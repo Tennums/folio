@@ -232,9 +232,18 @@ export class Words {
       const s = this.fan ? this.fan.s1 : this.s;
       const lo = 2 * s + this.d.from - 4;
       const hi = lo + 7;
+      // (a page's words are asked for once, however much is found on it, and pages that come in together are marked together)
+      const later = () => {
+        this.markT ||= setTimeout(() => {
+          this.markT = 0;
+          this.markFinds();
+        });
+      };
+      const words = new Map();
       f.hits.forEach((h, i) => {
         if (h.n < lo || h.n > hi) return;
-        const t = this.text.words(h.n, () => this.markFinds());
+        if (!words.has(h.n)) words.set(h.n, this.text.words(h.n, later));
+        const t = words.get(h.n);
         if (!t) return;
         if (!out.has(h.n)) out.set(h.n, []);
         for (const b of boxes(t, h.a, h.b)) out.get(h.n).push({ x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, on: i === f.at });
