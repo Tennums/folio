@@ -177,7 +177,9 @@ export class PostIts {
       const own = (front ? u : 1 - u) * d.Wp;
       const over = (own + half - d.Wp) * this.openness;
       const out = Math.max(over, TAB * this.openness) + x.up;
-      const place = { x: d.Wp - half + lerp(Math.min(own + half - d.Wp, over), out, hid), y: (1 - v) * d.Hp, half, front, hid, turn: askew(note.id) * (1 - hid) };
+      const air = leaf && this.air.find((f) => f.k === k);
+      const left = leaf && !air ? leaf.side === 1 : air ? air.t > 0.5 : k < c;
+      const place = { x: d.Wp - half + lerp(Math.min(own + half - d.Wp, over), out, hid), y: (1 - v) * d.Hp, half, front, left, hid, turn: hid > 0.5 ? 0 : askew(note.id) * (1 - hid) };
       if (leaf) this.layOnLeaf(x, leaf, place);
       else {
         // as deep in its stack as its leaf (reader.updateMarkers)
@@ -221,27 +223,42 @@ export class PostIts {
   }
 
   /** Put its points down: `spot(x, y, P, N)` says where the paper is, x cm out from the spine and y up. */
-  layNote(x, { x: cx, y: cy, half, front, hid, turn }, spot, inner = -Infinity) {
+  layNote(x, { x: cx, y: cy, half, front, left, hid, turn }, spot) {
     const { position, normal } = x.mesh.geometry.attributes;
     const s = front ? 1 : -1;
     const ca = Math.cos(turn);
     const sa = Math.sin(turn);
     const size = half * (1 + 2 * PAD);
     const { openness } = this;
+    const { Wp } = this.d;
+    // Out of sight, it is under its page: a row of its points lies right along the page's edge, so that it comes out from
+    // there and nowhere else, and of the rest only a little is left.
+    const under = hid > 0.5;
+    let across = null;
+    const last = cx + (1 - 2 / G) * size;
+    if (under && last > Wp + 0.02) {
+      const from = hid === 1 ? Wp - HELD : cx - size;
+      across = (i) => (i <= G - 3 ? lerp(from, Wp, i / (G - 3)) : i === G - 2 ? (Wp + last) / 2 : i === G - 1 ? last : cx + size);
+    }
+    // It's on the underside of its own page then, or another page lies on it. Quite out of sight, it goes into the book in
+    // both cases: a leaf is so thin that, on top of its own, it would come through the one above.
+    const away = hid === 1 || (under && left === front);
     let q = 0;
     for (let j = 0; j <= G; j++)
       for (let i = 0; i <= G; i++, q++) {
         const a = ((2 * i) / G - 1) * size;
         const b = ((2 * j) / G - 1) * size;
         const y = cy - (a * sa + b * ca);
-        spot(Math.max(inner, cx + s * (a * ca - b * sa)), y, _w, _N);
+        const px = across ? across(front ? i : G - i) : cx + s * (a * ca - b * sa);
+        spot(px, y, _w, _N);
         // stuck down along its head, it stands off the page a little toward its foot
         const f = clamp((b / half + 1) / 2, 0, 1);
         const free = 0.2 * (1 - hid) * openness;
-        const h = s * (0.022 * (1 - hid) + 0.004 + free * f * f * f);
+        const off = away && !(across && px > Wp - 1e-6) ? 0.03 : 0.022 * (1 - hid) + 0.004;
+        const h = (hid === 1 ? (left ? 1 : -1) : s) * (off + free * f * f * f);
         _w.addScaledVector(_N, h);
-        // (on the lowest leaves, it lies on the board)
-        if (openness === 1) _w.z = Math.max(_w.z, 0.02);
+        // (what sticks out from the lowest leaves lies on the board; under its page it stays under it, however thin the stack)
+        if (openness === 1 && px > Wp + 1e-6) _w.z = Math.max(_w.z, 0.02);
         position.setXYZ(q, _w.x, _w.y, _w.z);
         _N.multiplyScalar(s);
         _N.y += (free * 3 * f * f) / (2 * half);
@@ -283,17 +300,12 @@ export class PostIts {
     const T = _T;
     _U.set(0, 1, 0);
     const n0 = new THREE.Vector3().crossVectors(T, _U).normalize();
-    this.layNote(
-      x,
-      place,
-      (px, py, p, n) => {
-        n.copy(n0);
-        p.copy(P).addScaledVector(T, px - Wp);
-        p.y = py - Hp / 2;
-        return p;
-      },
-      Wp - HELD,
-    );
+    this.layNote(x, place, (px, py, p, n) => {
+      n.copy(n0);
+      p.copy(P).addScaledVector(T, px - Wp);
+      p.y = py - Hp / 2;
+      return p;
+    });
   }
 
   // =============================================================== under a finger
