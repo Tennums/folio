@@ -13,7 +13,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix: { mac: [macos-15, macos-26] }
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -22,9 +25,9 @@ jobs:
       - run: ./mac/Tests/run.sh
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: pictures, path: mac/build/pictures, if-no-files-found: ignore }
+        with: { name: "pictures-${{ matrix.mac }}", path: mac/build/pictures, if-no-files-found: ignore }
   build:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
