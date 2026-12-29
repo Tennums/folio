@@ -11,11 +11,12 @@ permissions:
 concurrency:
   group: mac-${{ github.ref }}
   cancel-in-progress: true
+# (Intel: for those GitHub has machines enough; the app is built for both kinds)
 jobs:
   test:
     strategy:
       fail-fast: false
-      matrix: { mac: [macos-15, macos-26] }
+      matrix: { mac: [macos-15-intel, macos-26-intel] }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 15
     steps:
@@ -27,7 +28,7 @@ jobs:
         if: always()
         with: { name: "pictures-${{ matrix.mac }}", path: mac/build/pictures, if-no-files-found: ignore }
   build:
-    runs-on: macos-15
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
