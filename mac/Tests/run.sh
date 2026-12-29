@@ -1,0 +1,16 @@
+#!/bin/sh
+# Goes through the app as a person would, twice, on a Mac with a screen and Node. Pictures: mac/build/pictures
+# (It builds an app of its own, with a name of its own, so that your own Folio isn't touched.)
+set -eu
+cd "$(dirname "$0")/../.."
+FOLIO_ID=io.github.tennums.folio.test ./mac/build.sh -D SELFTEST Tests/SelfTest.swift
+work=$(mktemp -d)
+export PICTURES="$PWD/mac/build/pictures" SERVER=http://localhost:8099 FILES="$work/files/Proefboek.pdf:$work/files/Tweede.pdf:$work/files/klein-old.mobi"
+mkdir -p "$PICTURES"
+defaults delete io.github.tennums.folio.test 2>/dev/null || true
+node --disable-warning=ExperimentalWarning mac/Tests/server.mjs "$work" >"$work/server.log" 2>&1 &
+server=$!
+trap 'kill $server; cat "$work/server.log"; rm -rf "$work"' EXIT
+for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q ready "$work/server.log" && break; sleep 1; done
+PART=1 mac/build/Folio.app/Contents/MacOS/Folio
+PART=2 mac/build/Folio.app/Contents/MacOS/Folio

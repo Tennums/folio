@@ -4,3 +4,5 @@
 deploy
 Dockerfile
 compose*.yaml
+mac
+.github
