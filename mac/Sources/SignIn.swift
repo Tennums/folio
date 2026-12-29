@@ -3,7 +3,7 @@ import AppKit
 /// Answers when the server (Caddy, say) asks who is there: from memory, from the keychain, or by asking you.
 @MainActor
 final class SignIn {
-    typealias Answer = (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    typealias Answer = @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
 
     private weak var window: NSWindow?
     private var known: (server: Server, credential: URLCredential)?
