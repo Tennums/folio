@@ -1,8 +1,8 @@
 # Folio als Mac-app
 
 Een gewone Mac-app met je eigen Folio erin: een eigen venster en icoon, een menubalk met sneltoetsen, en boeken die je
-vanuit Finder opent. De app bevat zelf geen boeken en geen kopie van Folio: ze opent je server, dus de NAS, Zotero en je
-notities werken zoals in de browser, en een nieuwe versie op de server zie je meteen. Vanaf macOS 14, voor Apple silicon en Intel.
+vanuit Finder opent. De app opent de Folio op je server, dus de NAS, Zotero en je notities werken zoals in de browser, en
+een nieuwe versie op de server komt vanzelf mee (soms pas de tweede keer dat je de app opent). Vanaf macOS 14, voor Apple silicon en Intel.
 
 ## Installeren
 
@@ -25,7 +25,8 @@ je Folio…*
 
 ## Goed om te weten
 
-- **De app heeft je server nodig.** Zonder verbinding opent ze niet, ook niet voor boeken die je al las.
+- **Zonder verbinding** opent de app ook, met de boeken die al op je Mac staan: wat je zelf toevoegde, wat uit Zotero kwam,
+  en boeken van de NAS die je al eens opende. De eerste keer heeft ze je server nodig.
 - Ze heeft haar eigen opslag, los van je browser. Notities en leesposities komen van de server; collecties uit Zotero kies
   je één keer opnieuw, en wat je zelf met **+** toevoegde, voeg je opnieuw toe.
 - Een boek uit Finder openen (*Open met → Folio*, of sleep het op het icoon in het Dock) zet het op je plank en slaat het

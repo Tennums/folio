@@ -10,7 +10,7 @@ mkdir -p "$PICTURES" "$work/saved"
 defaults delete io.github.tennums.folio.test 2>/dev/null || true
 node --disable-warning=ExperimentalWarning mac/Tests/server.mjs "$work" >"$work/server.log" 2>&1 &
 server=$!
-trap 'kill $server 2>/dev/null; cat "$work/server.log"; rm -rf "$work"' EXIT
+trap 'kill $server 2>/dev/null || true; cat "$work/server.log"; rm -rf "$work"' EXIT
 for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q ready "$work/server.log" && break; sleep 1; done
 PART=1 mac/build/Folio.app/Contents/MacOS/Folio
 PART=2 mac/build/Folio.app/Contents/MacOS/Folio
