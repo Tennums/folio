@@ -16,7 +16,7 @@ final class SelfTest {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1))
             do {
-                if env["PART"] == "2" { try await again() } else { try await first() }
+                if env["PART"] == "2" { try await again() } else if env["PART"] == "3" { try await alone() } else { try await first() }
             } catch {
                 failed += 1
                 say("FAIL stopped: \(error)")
@@ -209,9 +209,10 @@ final class SelfTest {
 
         // a file that Folio makes
         browser.web.evaluateJavaScript("folio.exportBook(folio.reader.meta)", completionHandler: nil)
-        try await wait("asks where to keep an export") { browser.window.attachedSheet is NSSavePanel }
-        (browser.window.attachedSheet as? NSSavePanel)?.cancel(nil)
-        try await wait("the panel closes") { browser.window.attachedSheet == nil }
+        try await wait("an export is saved") {
+            let made = (try? FileManager.default.contentsOfDirectory(atPath: env["SAVE_TO"]!)) ?? []
+            return made.contains { (try? Data(contentsOf: URL(fileURLWithPath: env["SAVE_TO"]! + "/" + $0)))?.starts(with: Data("%PDF".utf8)) == true }
+        }
 
         choose("shelf")
         try await wait("menu: back to the shelf") { browser.state?.mode != "reading" }
@@ -234,7 +235,16 @@ final class SelfTest {
         check("without a question", browser.window.attachedSheet == nil && browser.welcome.isHidden)
         check("the books are still there", (await js("return folio.metas.some((m) => /Proefboek/.test(m.title))") as? Bool) == true)
         check("and the bookmark", (await js("return folio.metas.find((m) => /Proefboek/.test(m.title)).bookmarks.length") as? Int) == 1)
+        check("a copy of Folio is kept for when there is no server", await js("await navigator.serviceWorker.ready; return !!navigator.serviceWorker.controller") as? Bool == true)
         await picture("9-tweede-keer")
+    }
+
+    // ------------------------------------------------------------------ without the server
+    private func alone() async throws {
+        try await wait("Folio starts without its server") { browser.state != nil }
+        _ = await js("folio.openBookById(folio.metas.find((m) => /Proefboek/.test(m.title)).id)")
+        try await wait("and opens a book that was read before") { await settled() }
+        await picture("10-zonder-server")
         if let server = Server.saved { Keychain.forget(server) }
         Server.saved = nil
     }

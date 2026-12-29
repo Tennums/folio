@@ -246,6 +246,9 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping @MainActor (URL?) -> Void) {
+        #if SELFTEST
+        if let dir = ProcessInfo.processInfo.environment["SAVE_TO"] { return completionHandler(URL(fileURLWithPath: dir).appendingPathComponent(suggestedFilename)) }
+        #endif
         let panel = NSSavePanel()
         panel.nameFieldStringValue = suggestedFilename
         panel.beginSheetModal(for: window) { answer in
