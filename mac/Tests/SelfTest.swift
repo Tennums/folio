@@ -100,7 +100,9 @@ final class SelfTest {
         let fields = all(NSTextField.self, in: sheet.contentView).filter(\.isEditable)
         fields.first { !($0 is NSSecureTextField) }?.stringValue = "lezer"
         fields.first { $0 is NSSecureTextField }?.stringValue = password
-        all(NSButton.self, in: sheet.contentView).first { $0.keyEquivalent == "\r" }?.performClick(nil)
+        let button = all(NSButton.self, in: sheet.contentView).first { $0.keyEquivalent == "\r" }
+        button?.performClick(nil)
+        say("     '\(button?.title ?? "no button")' to \(String(describing: button?.target)), sheet closed: \(browser.window.attachedSheet !== sheet)")
     }
 
     private func find(_ command: String, in menu: NSMenu) -> NSMenuItem? {

@@ -58,16 +58,22 @@ final class SignIn: NSObject {
         let form = NSStackView(views: [icon, title, host, name, password, keep, NSStackView(views: [cancel, go])])
         form.orientation = .vertical
         form.spacing = 10
-        form.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 20, right: 24)
+        form.translatesAutoresizingMaskIntoConstraints = false
+        let around = NSView()
+        around.addSubview(form)
+        NSLayoutConstraint.activate([
+            form.topAnchor.constraint(equalTo: around.topAnchor, constant: 22), form.bottomAnchor.constraint(equalTo: around.bottomAnchor, constant: -22),
+            form.leadingAnchor.constraint(equalTo: around.leadingAnchor, constant: 28), form.trailingAnchor.constraint(equalTo: around.trailingAnchor, constant: -28),
+        ])
         form.setCustomSpacing(4, after: title)
         form.setCustomSpacing(16, after: host)
         form.setCustomSpacing(18, after: keep)
         for field in [name, password] { field.widthAnchor.constraint(equalToConstant: 260).isActive = true }
         for side in [icon.widthAnchor, icon.heightAnchor] { side.constraint(equalToConstant: 64).isActive = true }
-        let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
         sheet.isReleasedWhenClosed = false
-        sheet.contentView = form
-        sheet.setContentSize(form.fittingSize)
+        sheet.contentView = around
+        sheet.setContentSize(around.fittingSize)
         sheet.initialFirstResponder = name.stringValue.isEmpty ? name : password
         name.nextKeyView = password
         window.beginSheet(sheet) { [self] response in
@@ -83,7 +89,9 @@ final class SignIn: NSObject {
     @objc private func turnDown(_ sender: NSButton) { close(sender, .cancel) }
 
     private func close(_ sender: NSButton, _ answer: NSApplication.ModalResponse) {
-        if let sheet = sender.window { window?.endSheet(sheet, returnCode: answer) }
+        guard let sheet = sender.window else { return }
+        window?.endSheet(sheet, returnCode: answer)
+        sheet.orderOut(nil)
     }
 
     private func done(_ credential: URLCredential?) {
