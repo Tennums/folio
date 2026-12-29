@@ -74,6 +74,7 @@ final class SignIn: NSObject {
         sheet.isReleasedWhenClosed = false
         sheet.contentView = around
         sheet.setContentSize(around.fittingSize)
+        sheet.defaultButtonCell = go.cell as? NSButtonCell
         sheet.initialFirstResponder = name.stringValue.isEmpty ? name : password
         name.nextKeyView = password
         window.beginSheet(sheet) { [self] response in

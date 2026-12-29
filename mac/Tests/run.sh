@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 ARCHS=$(uname -m) FOLIO_ID=io.github.tennums.folio.test ./mac/build.sh -D SELFTEST Tests/SelfTest.swift
 work=$(mktemp -d)
-export PICTURES="$PWD/mac/build/pictures" SERVER=http://localhost:8099 FILES="$work/files/Proefboek.pdf:$work/files/Tweede.pdf:$work/files/klein-old.mobi"
+export FIRST="$PWD/mac/Tests/nographics.js" PICTURES="$PWD/mac/build/pictures" SERVER=http://localhost:8099 FILES="$work/files/Proefboek.pdf:$work/files/Tweede.pdf:$work/files/klein-old.mobi"
 mkdir -p "$PICTURES"
 defaults delete io.github.tennums.folio.test 2>/dev/null || true
 node --disable-warning=ExperimentalWarning mac/Tests/server.mjs "$work" >"$work/server.log" 2>&1 &

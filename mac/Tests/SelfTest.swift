@@ -100,8 +100,8 @@ final class SelfTest {
         let fields = all(NSTextField.self, in: sheet.contentView).filter(\.isEditable)
         fields.first { !($0 is NSSecureTextField) }?.stringValue = "lezer"
         fields.first { $0 is NSSecureTextField }?.stringValue = password
+        check("Return signs in", sheet.defaultButtonCell?.action?.description == "signIn:")
         let buttons = all(NSButton.self, in: sheet.contentView)
-        say("     buttons: \(buttons.map { "\($0.title) \(Array($0.keyEquivalent.unicodeScalars.map(\.value))) \($0.action?.description ?? "-")" })")
         buttons.first { $0.action?.description == "signIn:" }?.performClick(nil)
     }
 
@@ -154,9 +154,9 @@ final class SelfTest {
         check("only one question", browser.window.attachedSheet == nil)
         say("     " + String(describing: await js("""
           const gl = document.createElement('canvas').getContext('webgl2');
-          const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
+          const info = window.drawn && gl.getExtension('WEBGL_debug_renderer_info');
           const room = await navigator.storage.estimate();
-          return JSON.stringify({ secure: isSecureContext, worker: 'serviceWorker' in navigator, locks: !!navigator.locks, gl: gl && gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER), kept: await navigator.storage.persisted(), room, touch: folio.isTouch, ua: navigator.userAgent });
+          return JSON.stringify({ secure: isSecureContext, worker: 'serviceWorker' in navigator, locks: !!navigator.locks, drawn: window.drawn, gl: info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL), kept: await navigator.storage.persisted(), room, touch: folio.isTouch, ua: navigator.userAgent });
           """) ?? "-"))
         try await wait("the books of the NAS come", 90) { (await js("return folio.metas.length") as? Int ?? 0) > 0 }
         await picture("4-plank")
