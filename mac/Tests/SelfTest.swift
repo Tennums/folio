@@ -20,6 +20,7 @@ final class SelfTest {
             } catch {
                 failed += 1
                 say("FAIL stopped: \(error)")
+                say("     at \(browser.web.url?.absoluteString ?? "-"), loading \(browser.web.isLoading) \(browser.web.estimatedProgress), sheet \(browser.window.attachedSheet != nil), \(String(describing: browser.state))")
                 await picture("stopped")
             }
             if failed > 0 { exit(1) }
@@ -134,7 +135,7 @@ final class SelfTest {
         await picture("1-adres")
 
         // a server that isn't there
-        browser.welcome.address.stringValue = "http://localhost:9"
+        browser.welcome.address.stringValue = "http://localhost:8097"
         browser.welcome.submit()
         try await wait("says that a server can't be reached") { !browser.welcome.isHidden }
         await picture("2-onbereikbaar")

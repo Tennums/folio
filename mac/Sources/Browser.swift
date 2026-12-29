@@ -222,6 +222,10 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
 
     private func failed(_ error: Error) {
         let error = error as NSError
+        #if SELFTEST
+        print("     error \(error.domain) \(error.code): \(error.localizedDescription)")
+        fflush(stdout)
+        #endif
         if error.domain == NSURLErrorDomain, [NSURLErrorCancelled, NSURLErrorUserCancelledAuthentication].contains(error.code) {
             if signIn.turnedDown { fail(T("You are not signed in.", "Je bent niet aangemeld.")) }
             return
