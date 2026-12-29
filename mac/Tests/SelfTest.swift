@@ -12,6 +12,11 @@ final class SelfTest {
     init(_ app: App) { self.app = app }
 
     func start() {
+        // (whatever hangs, the main thread as well)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 240) {
+            FileHandle.standardOutput.write(Data("FAIL it took too long\n".utf8))
+            _exit(1)
+        }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1))
             do {
@@ -55,7 +60,11 @@ final class SelfTest {
         shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         shot.arguments = ["-x", "-o", "-l\(id)", "\(dir)/\(name).png"]
         try? shot.run()
-        shot.waitUntilExit()
+        for _ in 0..<50 where shot.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
+        if shot.isRunning { // (this Mac wants to be asked first)
+            shot.terminate()
+            say("     no picture of the window: \(name)")
+        }
         if let image = try? await browser.web.takeSnapshot(configuration: nil), let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
             try? png.write(to: URL(fileURLWithPath: "\(dir)/\(name)-page.png"))
         }
