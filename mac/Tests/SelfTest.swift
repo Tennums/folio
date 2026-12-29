@@ -12,11 +12,7 @@ final class SelfTest {
     init(_ app: App) { self.app = app }
 
     func start() {
-        // (whatever hangs, the main thread as well)
-        DispatchQueue.global().asyncAfter(deadline: .now() + 240) {
-            FileHandle.standardOutput.write(Data("FAIL it took too long\n".utf8))
-            _exit(1)
-        }
+        Self.guardIt()
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1))
             do {
@@ -28,6 +24,29 @@ final class SelfTest {
             }
             if failed > 0 { exit(1) }
             NSApp.terminate(nil) // (the way out is tried as well)
+        }
+    }
+
+    /// Whatever hangs, the main thread as well, is said and ended: with where it hangs.
+    private nonisolated static func guardIt() {
+        final class Beat: @unchecked Sendable { var last = Date() }
+        let beat = Beat()
+        let begun = Date()
+        Thread.detachNewThread {
+            while true {
+                DispatchQueue.main.async { beat.last = Date() }
+                Thread.sleep(forTimeInterval: 1)
+                let stuck = Date().timeIntervalSince(beat.last) > 20
+                guard stuck || Date().timeIntervalSince(begun) > 240 else { continue }
+                print(stuck ? "FAIL the app hangs" : "FAIL it took too long")
+                fflush(stdout)
+                let look = Process()
+                look.executableURL = URL(fileURLWithPath: "/bin/sh")
+                look.arguments = ["-c", "sample \(getpid()) 1 -mayDie 2>/dev/null | grep -A60 'Call graph'"]
+                try? look.run()
+                look.waitUntilExit()
+                _exit(1)
+            }
         }
     }
 
