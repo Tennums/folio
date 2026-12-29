@@ -3,7 +3,7 @@
 # (It builds an app of its own, with a name of its own, so that your own Folio isn't touched.)
 set -eu
 cd "$(dirname "$0")/../.."
-FOLIO_ID=io.github.tennums.folio.test ./mac/build.sh -D SELFTEST Tests/SelfTest.swift
+ARCHS=$(uname -m) FOLIO_ID=io.github.tennums.folio.test ./mac/build.sh -D SELFTEST Tests/SelfTest.swift
 work=$(mktemp -d)
 export PICTURES="$PWD/mac/build/pictures" SERVER=http://localhost:8099 FILES="$work/files/Proefboek.pdf:$work/files/Tweede.pdf:$work/files/klein-old.mobi"
 mkdir -p "$PICTURES"

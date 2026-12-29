@@ -8,22 +8,27 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  mac:
+  test:
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - name: Go through the app
-        run: ./mac/Tests/run.sh
+      - run: ./mac/Tests/run.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: pictures, path: mac/build/pictures, if-no-files-found: ignore }
-      - name: Build
-        run: |
-          ./mac/build.sh
-          ditto -c -k --keepParent mac/build/Folio.app mac/build/Folio.zip
+  build:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./mac/build.sh
+      - run: ditto -c -k --keepParent mac/build/Folio.app mac/build/Folio.zip
       - uses: actions/upload-artifact@v4
         with: { name: Folio-voor-Mac, path: mac/build/Folio.zip, if-no-files-found: error }

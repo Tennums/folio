@@ -181,6 +181,10 @@ gedeelde kast als er weinig boeken bij horen. Met *My shelves* sta je weer bij j
 - Zoeken in je boekenlijst vindt ook tags, en de details van een boek tonen ze.
 - Je keuze geldt per toestel, zoals de rest van de inrichting.
 
+## Op je Mac
+
+Er is een Mac-app rond je eigen Folio, met een menubalk, sneltoetsen en boeken uit Finder: [mac/README.md](../mac/README.md).
+
 ## Bijwerken
 
 ```sh
