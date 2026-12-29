@@ -24,6 +24,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: ./mac/Tests/run.sh
+      - name: Pictures in the log
+        if: always()
+        run: cd mac/build/pictures && for f in *.png; do sips -Z 1100 -s format jpeg -s formatOptions 55 "$f" --out "$f.jpg" >/dev/null; echo "PIC $f $(base64 -i "$f.jpg" | tr -d '\n')"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "pictures-${{ matrix.mac }}", path: mac/build/pictures, if-no-files-found: ignore }
