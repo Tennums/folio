@@ -2,7 +2,7 @@ import AppKit
 
 /// Answers when the server (Caddy, say) asks who is there: from memory, from the keychain, or by asking you.
 @MainActor
-final class SignIn {
+final class SignIn: NSObject {
     typealias Answer = @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
 
     private weak var window: NSWindow?
@@ -10,7 +10,10 @@ final class SignIn {
     private var waiting: [Answer] = [] // (a page asks for many files at once: one question for all of them)
     private(set) var turnedDown = false
 
-    init(window: NSWindow) { self.window = window }
+    init(window: NSWindow) {
+        self.window = window
+        super.init()
+    }
 
     func startOver() { turnedDown = false }
 
@@ -32,37 +35,55 @@ final class SignIn {
 
     private func ask(_ server: Server, again: Bool) {
         guard let window else { return done(nil) }
-        let alert = NSAlert()
-        alert.icon = appIcon
-        alert.messageText = again ? T("That name or password isn’t right", "Die naam of dat wachtwoord klopt niet") : T("Sign in to your Folio", "Meld je aan bij je Folio")
-        alert.informativeText = server.host
+        let title = NSTextField(labelWithString: again ? T("That name or password isn’t right", "Die naam of dat wachtwoord klopt niet") : T("Sign in to your Folio", "Meld je aan bij je Folio"))
+        title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        let host = NSTextField(labelWithString: server.host)
+        host.textColor = .secondaryLabelColor
         let name = NSTextField(string: known?.credential.user ?? "")
         name.placeholderString = T("Name", "Naam")
+        name.setAccessibilityLabel(name.placeholderString)
         name.contentType = .username
         let password = NSSecureTextField(string: "")
         password.placeholderString = T("Password", "Wachtwoord")
+        password.setAccessibilityLabel(password.placeholderString)
         password.contentType = .password
         let keep = NSButton(checkboxWithTitle: T("Keep in the keychain", "Bewaar in de sleutelhanger"), target: nil, action: nil)
         keep.state = .on
-        let form = NSStackView(views: [name, password, keep])
+        let cancel = NSButton(title: T("Cancel", "Annuleer"), target: self, action: #selector(turnDown))
+        cancel.keyEquivalent = "\u{1b}"
+        let go = NSButton(title: T("Sign In", "Meld aan"), target: self, action: #selector(signIn))
+        go.keyEquivalent = "\r"
+        let icon = NSImageView(image: appIcon)
+        icon.setAccessibilityElement(false)
+        let form = NSStackView(views: [icon, title, host, name, password, keep, NSStackView(views: [cancel, go])])
         form.orientation = .vertical
-        form.alignment = .leading
-        form.spacing = 8
-        for field in [name, password] { field.widthAnchor.constraint(equalToConstant: 240).isActive = true }
-        form.frame = NSRect(origin: .zero, size: form.fittingSize)
-        alert.accessoryView = form
-        alert.addButton(withTitle: T("Sign In", "Meld aan"))
-        alert.addButton(withTitle: T("Cancel", "Annuleer"))
-        alert.layout()
-        alert.window.initialFirstResponder = name.stringValue.isEmpty ? name : password
+        form.spacing = 10
+        form.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 20, right: 24)
+        form.setCustomSpacing(4, after: title)
+        form.setCustomSpacing(16, after: host)
+        form.setCustomSpacing(18, after: keep)
+        for field in [name, password] { field.widthAnchor.constraint(equalToConstant: 260).isActive = true }
+        for side in [icon.widthAnchor, icon.heightAnchor] { side.constraint(equalToConstant: 64).isActive = true }
+        let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        sheet.isReleasedWhenClosed = false
+        sheet.contentView = form
+        sheet.setContentSize(form.fittingSize)
+        sheet.initialFirstResponder = name.stringValue.isEmpty ? name : password
         name.nextKeyView = password
-        alert.beginSheetModal(for: window) { [self] response in
-            guard response == .alertFirstButtonReturn else { return done(nil) }
+        window.beginSheet(sheet) { [self] response in
+            guard response == .OK else { return done(nil) }
             let credential = URLCredential(user: name.stringValue, password: password.stringValue, persistence: .forSession)
             known = (server, credential)
             if keep.state == .on { Keychain.save(credential, for: server) } else { Keychain.forget(server) }
             done(credential)
         }
+    }
+
+    @objc private func signIn(_ sender: NSButton) { close(sender, .OK) }
+    @objc private func turnDown(_ sender: NSButton) { close(sender, .cancel) }
+
+    private func close(_ sender: NSButton, _ answer: NSApplication.ModalResponse) {
+        if let sheet = sender.window { window?.endSheet(sheet, returnCode: answer) }
     }
 
     private func done(_ credential: URLCredential?) {

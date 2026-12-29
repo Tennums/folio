@@ -43,7 +43,7 @@ final class SelfTest {
                 fflush(stdout)
                 let look = Process()
                 look.executableURL = URL(fileURLWithPath: "/bin/sh")
-                look.arguments = ["-c", "sample \(getpid()) 1 -mayDie 2>/dev/null | grep -A60 'Call graph'"]
+                look.arguments = ["-c", "sample \(getpid()) 1 -mayDie 2>/dev/null | grep -A110 'Call graph' | grep -E 'in Folio|in AppKit|in IconS|in WebKit' | tail -25 | cut -c1-260"]
                 try? look.run()
                 look.waitUntilExit()
                 _exit(1)

@@ -23,6 +23,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
+      # (on these machines the service for icons hangs, and with it every panel to choose a file: begin it afresh)
+      - run: sudo killall -9 iconservicesd iconservicesagent || true
       - run: ./mac/Tests/run.sh
       - name: Pictures in the log
         if: always()
