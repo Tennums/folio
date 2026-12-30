@@ -1,3 +1,4 @@
 .env
 compose.override.yaml
 node_modules/
+mac/build/

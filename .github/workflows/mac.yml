@@ -1,0 +1,37 @@
+name: Mac app
+on:
+  pull_request:
+    paths: ['mac/**', 'js/**', 'css/**', 'index.html', 'server/**', '.github/workflows/mac.yml']
+  push:
+    branches: [main]
+    paths: ['mac/**', '.github/workflows/mac.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+# (Intel: of those GitHub has enough. They have no graphics chip, so the 3D itself is not seen here; the app is built for both kinds)
+jobs:
+  test:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      # (on these machines the service for icons hangs, and with it every panel to choose a file: begin it afresh)
+      - run: sudo killall -9 iconservicesd iconservicesagent || true
+      - run: ./mac/Tests/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: mac/build/pictures, if-no-files-found: ignore }
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./mac/build.sh
+      - run: ditto -c -k --keepParent mac/build/Folio.app mac/build/Folio.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: Folio-voor-Mac, path: mac/build/Folio.zip, if-no-files-found: error }
